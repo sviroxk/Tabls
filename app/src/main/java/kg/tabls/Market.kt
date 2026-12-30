@@ -48,7 +48,7 @@ internal fun readFeed(url:String, headers:Map<String,String> = emptyMap()):Strin
     }finally{c.disconnect()}
 }
 private fun stamp(time:Long)=DateFormat.getDateTimeInstance(3,3).format(Date(time*1000))
-fun marketQuote(source:String,symbol:String,cur:String,key:String=""):Quote {
+fun marketQuote(source:String,symbol:String,cur:String,key:String="",history:Boolean=true):Quote {
     require(symbol.matches(Regex("[A-Z0-9.:-]{1,20}")) && cur.matches(Regex("[A-Z]{2,8}")))
     val id="$symbol/$cur"
     fun obj(url:String)=JSONObject(readFeed(url))
@@ -72,7 +72,7 @@ fun marketQuote(source:String,symbol:String,cur:String,key:String=""):Quote {
         "Coinbase"->{
             val root="https://api.exchange.coinbase.com/products/$symbol-$cur"
             val v=obj("$root/ticker")
-            val bars=runCatching{
+            val bars=if(!history)emptyList() else runCatching{
                 val arr=JSONArray(readFeed("$root/candles?granularity=86400"))
                 List(minOf(arr.length(),300)){i->
                     val b=arr.getJSONArray(i)
@@ -135,7 +135,9 @@ fun Market(e:Entry,tr:(String)->String,applyPrice:(String)->Unit){
     var enabled by remember{mutableStateOf(false)}
     var menu by remember{mutableStateOf(false)}
     var provider by remember(fx,e.asset){mutableStateOf(if(fx)"Frankfurter" else if(e.asset==3)"Coinbase" else "Finnhub")}
-    var token by remember(provider){mutableStateOf("")}
+    val tokens=remember{mutableStateMapOf<String,String>()}
+    val token=tokens[provider].orEmpty()
+    var fallback by remember{mutableStateOf(false)}
     var auto by remember(e.symbol,e.currency,e.asset){mutableStateOf(false)}
     var attempt by remember(e.symbol,e.currency,e.asset){mutableStateOf(0)}
     var show by remember{mutableStateOf(false)}
@@ -173,31 +175,37 @@ fun Market(e:Entry,tr:(String)->String,applyPrice:(String)->Unit){
         }
     }
     val needsKey=provider in listOf("Finnhub","Twelve Data")
-    if(needsKey)OutlinedTextField(token,{token=it.trim();auto=false;attempt=0},Modifier.fillMaxWidth(),
+    if(needsKey)OutlinedTextField(token,{tokens[provider]=it.trim().take(256);auto=false;attempt=0;status=""},Modifier.fillMaxWidth(),
         label={Text(tr("Личный API-ключ на сеанс|Personal session API key|Жеке API ачкычы"))},singleLine=true,visualTransformation=PasswordVisualTransformation())
+    if(needsKey)Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+        Text(tr("Резервный источник со своим ключом|Fallback with separate key|Өз ачкычы бар кошумча булак"),Modifier.weight(1f))
+        Switch(fallback,{fallback=it})
+    }
     Row{
         TextButton(enabled=!needsKey || token.isNotBlank(),onClick={attempt++}){Text(tr("Обновить|Refresh|Жаңыртуу"))}
-        TextButton(enabled=!needsKey || token.isNotBlank(),onClick={auto=!auto;attempt=if(auto)1 else 0}){Text(if(auto)"■ Stop" else if(fx)"↻ 1 h" else "↻ 60 s")}
+        TextButton(enabled=!needsKey || token.isNotBlank(),onClick={auto=!auto;attempt=if(auto)1 else 0}){Text(if(auto)tr("■ Стоп|■ Stop|■ Токтотуу") else if(fx)"↻ 1 h" else if(provider=="Twelve Data" || fallback)"↻ 60 s" else "↻ 5 s")}
     }
-    LaunchedEffect(attempt,auto,provider){
-        if(attempt==0)return@LaunchedEffect
+    LaunchedEffect(attempt,auto,provider,symbol,cur,fallback){
+        if(attempt==0){status="";return@LaunchedEffect}
         if(!auto && quote?.symbol!="$symbol/$cur" && status.isEmpty())delay(200)
         do{
             status="Загрузка…|Loading…|Жүктөлүүдө…"
+            val keys=tokens.toMap()
             val next=withContext(Dispatchers.IO){
-                val pool=if(fx)listOf(provider)+sources.filter{it!=provider} else listOf(provider)
-                pool.firstNotNullOfOrNull {s->runCatching{marketQuote(s,symbol,cur,token)}.getOrNull()}
+                val pool=if(fx)listOf(provider)+sources.filter{it!=provider} else if(needsKey && fallback)listOf(provider)+keys.keys.filter{it!=provider && !keys[it].isNullOrBlank()} else listOf(provider)
+                pool.firstNotNullOfOrNull {s->runCatching{marketQuote(s,symbol,cur,keys[s].orEmpty(),false)}.getOrNull()}
             }
             status=if(next==null)"Нет новых данных. Доступен ручной ввод.|No fresh data. Manual input available.|Жаңы маалымат жок." else ""
             if(next!=null){
-                quote=next
+                quote=next.copy(bars=quote?.takeIf{it.source==next.source}?.bars.orEmpty())
                 cache.edit().putString(cacheKey,JSONObject().put("value",next.price).put("provider",next.source).put("date",next.stamp).toString()).apply()
             }
-            if(auto)delay(if(fx)3600000L else 60000L)
+            if(auto)delay(if(fx)3600000L else if(provider=="Twelve Data" || fallback)60000L else 5000L)
         }while(auto)
     }
     if(status.isNotEmpty())Text(tr(status))
     quote?.let {q->
+        Text(q.price+" "+cur,color=MaterialTheme.colorScheme.onSurface.copy(alpha=0.65f),style=MaterialTheme.typography.titleLarge)
         Text(q.source+" · "+q.stamp+" · "+q.symbol,color=MaterialTheme.colorScheme.onSurfaceVariant)
         TextButton(onClick={use(q).onFailure{status="Проверь количество|Check quantity|Санын текшериңиз"}}){
             Text(q.price+" "+cur+"   →   "+tr(if(e.type==8)"Курс|Rate|Курс" else "Продажа|Sale|Сатуу"))
@@ -207,9 +215,23 @@ fun Market(e:Entry,tr:(String)->String,applyPrice:(String)->Unit){
             Switch(follow,{follow=it})
         }
         if(auto && e.type==0)LiveThreshold(e,q,tr)
-        if(q.bars.size>1){
+        if(q.source=="Coinbase" || (q.source=="Twelve Data" && !tokens[q.source].isNullOrBlank())){
+            val chartKey=tokens[q.source].orEmpty()
+            LaunchedEffect(show,q.source,symbol,cur){
+                if(show && q.bars.isEmpty()){
+                    val bars=withContext(Dispatchers.IO){runCatching{
+                        if(q.source=="Coinbase")marketQuote(q.source,symbol,cur).bars else {
+                            val data=JSONObject(readFeed("https://api.twelvedata.com/time_series?symbol=$symbol&interval=1day&outputsize=100",mapOf("Authorization" to "apikey $chartKey")))
+                            require(data.getJSONObject("meta").getString("currency")==cur)
+                            val a=data.getJSONArray("values")
+                            List(minOf(100,a.length())){i->val b=a.getJSONObject(i);Bar(b.getDouble("open"),b.getDouble("high"),b.getDouble("low"),b.getDouble("close"))}.reversed()
+                        }
+                    }.getOrDefault(emptyList())}
+                    if(bars.size>1)quote=quote?.copy(bars=bars) else {show=false;status="График недоступен|Chart unavailable|График жеткиликсиз"}
+                }
+            }
             TextButton(onClick={show=!show}){Text(tr("График по дням|Daily chart|Күндүк график"))}
-            if(show)Chart(q.bars,tr)
+            if(show && q.bars.size>1)Chart(q.bars,tr)
         }
     }
 }

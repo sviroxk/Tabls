@@ -46,7 +46,7 @@ private fun newer(a:String,b:String):Boolean{
 private fun schedule(ctx:Context){
     val p=ctx.prefs()
     val scheduler=ctx.getSystemService(JobScheduler::class.java)
-    if(listOf("updates","watch","date","rates").none{p.getBoolean(it,false)})scheduler.cancel(800)
+    if(p.all.keys.none{it.startsWith("alert.")} && listOf("updates","watch","date","rates").none{p.getBoolean(it,false)})scheduler.cancel(800)
     else scheduler.schedule(JobInfo.Builder(800,ComponentName(ctx,EventJob::class.java))
         .setPeriodic(15*60*1000L).setPersisted(true).build())
 }
@@ -81,6 +81,20 @@ class EventJob:JobService(){
                         if(if(p.getBoolean("above",true))cmp>=0 else cmp<=0){
                             notifyUser(2,"Достигнута заданная цена","Price target reached","Белгиленген баага жетти")
                             p.edit().putBoolean("watch",false).apply()
+                        }
+                    }
+                }
+                if(allowed(this))for((id,data) in p.all.filterKeys{it.startsWith("alert.")}){
+                    if(Thread.currentThread().isInterrupted)break
+                    runCatching{
+                        val j=JSONObject(Vault(this).unseal(data as String))
+                        val symbol=j.getString("symbol")
+                        val q=marketQuote(j.getString("source"),symbol,j.getString("cur"),j.getString("key"),false)
+                        val target=j.getString("limit").decimal()
+                        val hit=if(j.getBoolean("above"))q.price.decimal()>=target else q.price.decimal()<=target
+                        if(hit && p.contains(id)){
+                            notifyUser(id.hashCode(),"Цена $symbol · ${q.price}","Price $symbol · ${q.price}","Баа $symbol · ${q.price}")
+                            p.edit().remove(id).apply()
                         }
                     }
                 }
@@ -150,7 +164,8 @@ fun Events(tr:(String)->String){
     Text(status)
     news?.let {n->
         Text(n.optString("body").take(2000))
-        InstallRelease(n,tr)
+        if(newer(n.getString("tag_name"),ctx.version()))InstallRelease(n,tr)
+        else Text(tr("Установлена актуальная версия|Up to date|Акыркы версия орнотулган"))
         TextButton(onClick={ctx.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("$repo/releases/latest")))}){Text("GitHub Releases ↗")}
     }
     var day by remember{mutableStateOf(p.getString("day",LocalDate.now().plusDays(1).toString()).orEmpty())}
@@ -164,7 +179,10 @@ fun Events(tr:(String)->String){
     var cur by remember{mutableStateOf(p.getString("cur","KGS").orEmpty())}
     var limit by remember{mutableStateOf(p.getString("limit","").orEmpty())}
     var above by remember{mutableStateOf(p.getBoolean("above",true))}
-    TextButton(onClick={source=if(source=="Frankfurter")"Coinbase" else "Frankfurter"}){Text("$source ▾")}
+    val sources=listOf("Frankfurter","Coinbase","Finnhub","Twelve Data","НБКР")
+    var key by remember(source){mutableStateOf("")}
+    val needsKey=source in listOf("Finnhub","Twelve Data")
+    TextButton(onClick={source=sources[(sources.indexOf(source)+1)%sources.size]}){Text("$source ▾")}
     Row{
         OutlinedTextField(ticker,{ticker=it.uppercase()},Modifier.weight(1f),singleLine=true,label={Text("USD / BTC")})
         OutlinedTextField(cur,{cur=it.uppercase()},Modifier.weight(1f),singleLine=true,label={Text("KGS / USD")})
@@ -173,9 +191,31 @@ fun Events(tr:(String)->String){
         TextButton(onClick={above=!above}){Text(if(above)"≥" else "≤")}
         OutlinedTextField(limit,{limit=it},label={Text(tr("Порог|Target|Чек"))},singleLine=true)
     }
-    toggle("watch","Уведомить о цене|Price alert|Баа эскертүүсү"){
-        require(limit.decimal().signum()>0 && ticker.matches(Regex("[A-Z0-9]{1,20}")) && cur.matches(Regex("[A-Z]{2,8}")))
-        p.edit().putString("source",source).putString("ticker",ticker).putString("cur",cur).putString("limit",limit).putBoolean("above",above).apply()
+    if(needsKey){
+        OutlinedTextField(key,{key=it.trim().take(256)},singleLine=true,label={Text("API · $source")},visualTransformation=androidx.compose.ui.text.input.PasswordVisualTransformation())
+        Text(tr("Добавляя сигнал, ты сохраняешь ключ в зашифрованном виде до срабатывания или удаления.|Adding an alert stores the encrypted key until triggered or deleted.|Ачкыч белги берилгенге же өчүрүлгөнгө чейин шифрленет."))
     }
-    Text(tr("После изменения параметров выключи и включи напоминание заново.|Toggle off and on to save changed targets.|Өзгөрүүлөр үчүн өчүрүп кайра күйгүзүңүз."))
+    var watches by remember{mutableStateOf(p.all.filterKeys{it.startsWith("alert.")})}
+    fun refresh(){watches=p.all.filterKeys{it.startsWith("alert.")};schedule(ctx)}
+    if(p.getBoolean("watch",false))toggle("watch","Старое оповещение|Legacy alert|Мурунку белги")
+    Button(onClick={
+        if(!allowed(ctx)){permission.launch(notificationPermission);return@Button}
+        runCatching{
+            require(watches.size<12 && (!needsKey || key.isNotEmpty()))
+            require(limit.decimal().signum()>0 && ticker.matches(Regex("[A-Z0-9.-]{1,20}")) && cur.matches(Regex("[A-Z]{2,8}")))
+            val data=JSONObject().put("symbol",ticker).put("cur",cur).put("source",source).put("limit",limit).put("above",above).put("key",key)
+            p.edit().putString("alert."+java.util.UUID.randomUUID(),Vault(ctx).seal(data.toString())).apply()
+            key="";refresh()
+        }.onFailure{Toast.makeText(ctx,tr("Проверь данные · до 12 сигналов|Check input · 12 alerts max|Текшериңиз · 12 белги"),Toast.LENGTH_LONG).show()}
+    }){Text(tr("Добавить сигнал|Add alert|Белги кошуу"))}
+    for((id,data) in watches){
+        val label=remember(data){runCatching{
+            val j=JSONObject(Vault(ctx).unseal(data as String))
+            j.getString("source")+" · "+j.getString("symbol")+"/"+j.getString("cur")+(if(j.getBoolean("above"))" ≥ " else " ≤ ")+j.getString("limit")
+        }.getOrDefault("—")}
+        Row(verticalAlignment=Alignment.CenterVertically){
+            Text(label,Modifier.weight(1f))
+            TextButton(onClick={p.edit().remove(id).apply();refresh()}){Text("×")}
+        }
+    }
 }

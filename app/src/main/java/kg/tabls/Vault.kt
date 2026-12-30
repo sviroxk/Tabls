@@ -15,8 +15,8 @@ import org.json.JSONObject
 data class Entry(val type:Int,val symbol:String,val currency:String,val fields:List<String>,
                  val each:Boolean=false,val star:Boolean=false,val time:Long=System.currentTimeMillis(),
                  val buyParts:String="",val sellParts:String="",val tariff:Tariff=Tariff(),
-                 val buyUnits:String="",val sellUnits:String="",val asset:Int=0,val bought:String="",val sold:String="",val soldQty:String="") {
-    fun json()=JSONObject().put("type",type).put("asset",asset).put("bought",bought).put("sold",sold).put("soldQty",soldQty).put("symbol",symbol).put("currency",currency)
+                 val buyUnits:String="",val sellUnits:String="",val asset:Int=0,val bought:String="",val sold:String="",val soldQty:String="",val flow:List<String> = List(6){""}) {
+    fun json()=JSONObject().put("type",type).put("flow",JSONArray(flow)).put("asset",asset).put("bought",bought).put("sold",sold).put("soldQty",soldQty).put("symbol",symbol).put("currency",currency)
         .put("fields",JSONArray(fields)).put("each",each).put("star",star).put("time",time)
         .put("tariff",tariff.json()).put("buyUnits",buyUnits).put("sellUnits",sellUnits)
         .put("buyParts",buyParts).put("sellParts",sellParts)
@@ -38,7 +38,7 @@ fun decode(text:String):List<Entry> {
         Entry(t,symbol,cur,List(f.length()){ f.getString(it).also { v -> v.decimal() } },
             j.getBoolean("each"),j.getBoolean("star"),j.getLong("time"),
             j.optString("buyParts").also{require(it.matches(Regex("[0-9.,; ]{0,512}")))},
-            j.optString("sellParts").also{require(it.matches(Regex("[0-9.,; ]{0,512}")))},Tariff.from(j.optJSONObject("tariff")),j.optString("buyUnits").take(512),j.optString("sellUnits").take(512),j.optInt("asset",0).also{require(it in 0..6)},j.optString("bought").take(10),j.optString("sold").take(10),j.optString("soldQty").take(62))
+            j.optString("sellParts").also{require(it.matches(Regex("[0-9.,; ]{0,512}")))},Tariff.from(j.optJSONObject("tariff")),j.optString("buyUnits").take(512),j.optString("sellUnits").take(512),j.optInt("asset",0).also{require(it in 0..6)},j.optString("bought").take(10),j.optString("sold").take(10),j.optString("soldQty").take(62),List(6){i->j.optJSONArray("flow")?.optString(i).orEmpty().also{if(it.isNotEmpty())it.decimal()}})
     }
 }
 
@@ -53,6 +53,20 @@ class Vault(context:Context) {
         }
     }
     private fun cipher()=Cipher.getInstance("AES/GCM/NoPadding")
+    fun seal(text:String):String{
+        val c=cipher()
+        c.init(Cipher.ENCRYPT_MODE,key)
+        require(c.iv.size==12)
+        c.updateAAD("watch".toByteArray())
+        return android.util.Base64.encodeToString(c.iv+c.doFinal(text.toByteArray()),android.util.Base64.NO_WRAP)
+    }
+    fun unseal(data:String):String{
+        val bytes=android.util.Base64.decode(data,android.util.Base64.NO_WRAP)
+        val c=cipher()
+        c.init(Cipher.DECRYPT_MODE,key,GCMParameterSpec(128,bytes.copyOfRange(0,12)))
+        c.updateAAD("watch".toByteArray())
+        return String(c.doFinal(bytes,12,bytes.size-12),Charsets.UTF_8)
+    }
     fun read():List<Entry>{
         if(!file.baseFile.exists()) return emptyList()
         val bytes=file.readFully()

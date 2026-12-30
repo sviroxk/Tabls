@@ -66,7 +66,7 @@ private fun printPage(c:Canvas, rows:List<Pair<String,String>>,page:Int){
         c.drawLine(36f,y+10f,559f,y+10f,p)
     }
 }
-fun generateReport(type:String,rows:List<Pair<String,String>>,out:OutputStream){
+fun generateReport(type:String,rows:List<Pair<String,String>>,out:OutputStream,graph:List<java.math.BigDecimal> = emptyList()){
     val lines=rows.flatMap{(a,b)-> b.chunked(32).ifEmpty{listOf("")}.mapIndexed{i,x->(if(i==0)a else "") to x}}
     when(type){
         "csv"->out.write(("\uFEFF"+rows.joinToString("\r\n"){it.first.csv()+","+it.second.csv()}).toByteArray())
@@ -80,18 +80,35 @@ fun generateReport(type:String,rows:List<Pair<String,String>>,out:OutputStream){
             doc.writeTo(out)} finally {doc.close()}
         }
         "png"->{
-            val image=Bitmap.createBitmap(1190,2*(110+lines.size*38),Bitmap.Config.ARGB_8888)
+            val image=Bitmap.createBitmap(1190,2*(110+lines.size*38+if(graph.isEmpty())0 else 155),Bitmap.Config.ARGB_8888)
             try{
                 val c=Canvas(image)
                 c.scale(2f,2f)
                 printPage(c,lines,1)
+                if(graph.size>=8){
+                    val y=110f+lines.size*38
+                    val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply{strokeWidth=2.5f;textSize=12f;color=0xff64786c.toInt()}
+                    val series=(-50..50).map{graph[5]+graph[7]*it.toBigDecimal().movePointLeft(2)}
+                    val low=minOf(java.math.BigDecimal.ZERO,series.first())
+                    val span=maxOf(java.math.BigDecimal.ZERO,series.last())-low
+                    if(span.signum()>0){
+                        fun pos(v:java.math.BigDecimal)=y+105f-(v-low).divide(span,mc).toFloat()*100f
+                        val zero=pos(java.math.BigDecimal.ZERO)
+                        c.drawLine(36f,zero,559f,zero,paint)
+                        for(i in 1..100){
+                            paint.color=if(series[i].signum()<0)0xff9c4037.toInt() else 0xff245f48.toInt()
+                            c.drawLine(36f+5.23f*(i-1),pos(series[i-1]),36f+5.23f*i,pos(series[i]),paint)
+                        }
+                        c.drawText("−50%",36f,y+130f,paint);c.drawText("0%",288f,y+130f,paint);c.drawText("+50%",515f,y+130f,paint)
+                    }
+                }
                 check(image.compress(Bitmap.CompressFormat.PNG,100,out))
             }finally{image.recycle()}
         }
     }
 }
 @Composable
-fun Reports(rows:List<Pair<String,String>>,tr:(String)->String){
+fun Reports(rows:List<Pair<String,String>>,tr:(String)->String,graph:List<java.math.BigDecimal> = emptyList()){
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
     var menu by remember{mutableStateOf(false)}
@@ -105,7 +122,7 @@ fun Reports(rows:List<Pair<String,String>>,tr:(String)->String){
                     busy=true
                     val ok=runCatching{
                         withContext(Dispatchers.IO){
-                            requireNotNull(context.contentResolver.openOutputStream(uri,"wt")).use{generateReport(ext,rows,it)}
+                            requireNotNull(context.contentResolver.openOutputStream(uri,"wt")).use{generateReport(ext,rows,it,graph)}
                         }
                     }.isSuccess
                     busy=false

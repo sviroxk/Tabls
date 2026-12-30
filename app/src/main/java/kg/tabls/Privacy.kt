@@ -80,6 +80,7 @@ fun MainActivity.PrivateApp(body:@Composable (()->Unit,@Composable ((String)->St
     val colors=if(dark)darkColorScheme(background=if(theme==2)Color.Black else Color(0xff111315),surface=if(theme==2)Color(0xff151515) else Color(0xff212427),primary=Color(palette[accent]))
         else lightColorScheme(background=Color(0xfffaf9f6),surface=Color(0xffeeede9),primary=Color(palette[accent]))
     fun style(n:Int){theme=n;prefs.edit().putInt("style",n).apply()}
+    val retained=androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     MaterialTheme(colorScheme=colors){
         if(locked || hidden){
             Surface(Modifier.fillMaxSize(),color=colors.background){
@@ -87,7 +88,7 @@ fun MainActivity.PrivateApp(body:@Composable (()->Unit,@Composable ((String)->St
                     Button(onClick={hidden=false;if(locked)unlock()}){Text("Tabls  •••")}
                 }
             }
-        }else body({style(if(dark)0 else 2)}){tr->
+        }else retained.SaveableStateProvider("calculator"){body({style(if(dark)0 else 2)}){tr->
             Text(tr("Оформление|Appearance|Көрүнүш"),style=MaterialTheme.typography.titleLarge)
             val themes=listOf("Светлая|Light|Жарык","Тёмная|Dark|Караңгы","AMOLED","Системная|System|Тутум")
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
@@ -110,6 +111,6 @@ fun MainActivity.PrivateApp(body:@Composable (()->Unit,@Composable ((String)->St
                 Row{for(n in listOf(30,60,300,900))TextButton(onClick={seconds=n;prefs.edit().putInt("seconds",n).apply()}){Text((if(seconds==n)"✓ " else "")+"$n s")}}
             }else option("Запрет скриншотов|Block screenshots|Скриншотторго тыюу",secure){secure=it;prefs.edit().putBoolean("secure",it).apply()}
             TextButton(onClick={hidden=true}){Text(tr("Скрыть экран|Hide screen|Экранды жашыруу"))}
-        }
+        }}
     }
 }

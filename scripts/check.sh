@@ -6,7 +6,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 g++ -std=c++23 -Wall -Wextra -Werror tests/core.cpp -o "$tmp/core"
 "$tmp/core"
-gradle --no-daemon --stacktrace :app:testDebugUnitTest :app:assembleDebug
+gradle --no-daemon --stacktrace :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
 apk=app/build/outputs/apk/debug/app-debug.apk
 tools="$ANDROID_HOME/build-tools/35.0.0"
 "$tools/apksigner" verify --verbose "$apk"

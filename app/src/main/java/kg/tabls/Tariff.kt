@@ -27,7 +27,7 @@ data class Tariff(val name:String="",val base:String="percent",val cap:String=""
         }
     }
 }
-fun tradeResult(e:Entry, base:List<D>,v:List<D>):List<D>{
+private fun brokerResult(e:Entry, base:List<D>,v:List<D>):List<D>{
     val plan=e.tariff
     if(plan==Tariff() && e.soldQty.isEmpty())return adjustOrders(base,v,e.buyParts,e.sellParts)
     fun fees(total:D, parts:String, selling:Boolean):D{
@@ -162,5 +162,33 @@ fun verifiedCatalogue(raw:String):JSONObject {
         for(k in listOf("rate","minimum","unit","flat"))j.getString(k).decimal()
         (t.sell+listOf(t.cap,t.limit)).filter{it.isNotEmpty()}.forEach{it.decimal()}
     }
+    doc.optJSONArray("taxes")?.let{taxes->
+        require(taxes.length()<=50)
+        for(i in 0 until taxes.length()){
+            val j=taxes.getJSONObject(i)
+            val url=java.net.URI(j.getString("source"))
+            require(url.scheme=="https" && url.host in setOf("www.irs.gov","www.gov.uk","cbd.minjust.gov.kg"))
+            require(j.getInt("target") in setOf(1,5) && j.getString("name").length in 1..60)
+            val rates=j.getJSONArray("rates")
+            require(rates.length() in 1..5)
+            for(n in 0 until rates.length())require(rates.getString(n).decimal()<=D("100"))
+        }
+    }
     return doc
+}
+
+val flowLabels=listOf("Дивиденды до налога|Gross dividends|Дивиденддер","Налог на дивиденды, %|Dividend tax, %|Дивиденд салыгы, %","Конвертация при покупке, %|Buy FX fee, %|Алууда алмашуу, %","Конвертация при продаже, %|Sell FX fee, %|Сатууда алмашуу, %","Вывод и прочие расходы|Withdrawal and other costs|Чыгаруу жана башка чыгымдар","Налог на прибыль, %|Gain tax, %|Пайда салыгы, %")
+fun tradeResult(e:Entry,base:List<D>,v:List<D>):List<D>{
+    val raw=brokerResult(e,base,v)
+    val x=e.flow.map{it.ifBlank{"0"}.decimal()}
+    require(x.size==6 && listOf(1,2,3,5).all{x[it]<=D("100")})
+    require(x[5].signum()==0 || v[7].signum()==0)
+    val buyFx=raw[6]*x[2].movePointLeft(2)
+    val sellFx=raw[7]*x[3].movePointLeft(2)
+    val gainTax=maxOf(D.ZERO,raw[5]-buyFx-sellFx)*x[5].movePointLeft(2)
+    val dividendTax=x[0]*x[1].movePointLeft(2)
+    val cost=raw[3]+buyFx
+    require(cost.signum()>0)
+    val payout=raw[4]-sellFx-x[4]-gainTax
+    return listOf(raw[0],raw[1],raw[2]+buyFx+sellFx+x[4],cost,payout,payout-cost+x[0]-dividendTax,raw[6],raw[7],v[7]+gainTax+dividendTax,x[0],buyFx,sellFx,dividendTax)
 }
