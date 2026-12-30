@@ -14,9 +14,11 @@ import org.json.JSONObject
 
 data class Entry(val type:Int,val symbol:String,val currency:String,val fields:List<String>,
                  val each:Boolean=false,val star:Boolean=false,val time:Long=System.currentTimeMillis(),
-                 val buyParts:String="",val sellParts:String="") {
-    fun json()=JSONObject().put("type",type).put("symbol",symbol).put("currency",currency)
+                 val buyParts:String="",val sellParts:String="",val tariff:Tariff=Tariff(),
+                 val buyUnits:String="",val sellUnits:String="",val asset:Int=0,val bought:String="",val sold:String="",val soldQty:String="") {
+    fun json()=JSONObject().put("type",type).put("asset",asset).put("bought",bought).put("sold",sold).put("soldQty",soldQty).put("symbol",symbol).put("currency",currency)
         .put("fields",JSONArray(fields)).put("each",each).put("star",star).put("time",time)
+        .put("tariff",tariff.json()).put("buyUnits",buyUnits).put("sellUnits",sellUnits)
         .put("buyParts",buyParts).put("sellParts",sellParts)
 }
 fun encode(rows:List<Entry>)=JSONObject().put("tabls",2).put("records",JSONArray(rows.map{it.json()})).toString()
@@ -36,7 +38,7 @@ fun decode(text:String):List<Entry> {
         Entry(t,symbol,cur,List(f.length()){ f.getString(it).also { v -> v.decimal() } },
             j.getBoolean("each"),j.getBoolean("star"),j.getLong("time"),
             j.optString("buyParts").also{require(it.matches(Regex("[0-9.,; ]{0,512}")))},
-            j.optString("sellParts").also{require(it.matches(Regex("[0-9.,; ]{0,512}")))})
+            j.optString("sellParts").also{require(it.matches(Regex("[0-9.,; ]{0,512}")))},Tariff.from(j.optJSONObject("tariff")),j.optString("buyUnits").take(512),j.optString("sellUnits").take(512),j.optInt("asset",0).also{require(it in 0..6)},j.optString("bought").take(10),j.optString("sold").take(10),j.optString("soldQty").take(62))
     }
 }
 

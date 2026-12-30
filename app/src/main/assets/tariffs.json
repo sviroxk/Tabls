@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "checked": "2026-12-30",
+  "templates": [
+    {"name":"MInvest · Инвестор","currency":"USD","rate":"0.4","minimum":"1","unit":"0.04","flat":"0","capPercent":"","base":"percent","source":"https://s3-prod.minvest.kg/landing/documents/редакция_2_от_21.11.2025_тарифы.docx.pdf#page=1"},
+    {"name":"MInvest · Старт","currency":"USD","rate":"0","minimum":"0.5","unit":"0.04","flat":"0","capPercent":"","base":"total","source":"https://s3-prod.minvest.kg/landing/documents/редакция_2_от_21.11.2025_тарифы.docx.pdf#page=1"},
+    {"name":"IBKR Pro Fixed · US","currency":"USD","rate":"0","minimum":"1","unit":"0.005","flat":"0","capPercent":"1","base":"total","source":"https://www.interactivebrokers.com/en/pricing/commissions-stocks.php"}
+  ]
+}

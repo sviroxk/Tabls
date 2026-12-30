@@ -24,6 +24,7 @@ jobs:
           node-version: 22
       - run: npm install --ignore-scripts --no-audit
       - run: npm run apk
+      - run: bash scripts/check.sh
       - uses: actions/upload-artifact@v4
         with:
           name: Tabls-preview
