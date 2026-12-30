@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.delay
@@ -77,11 +78,16 @@ fun MainActivity.PrivateApp(body:@Composable (()->Unit,@Composable ((String)->St
     }
     val dark=theme==1 || theme==2 || (theme==3 && isSystemInDarkTheme())
     val palette=if(dark)listOf(0xffa6c69b,0xffa6b9d2,0xffc9b9de,0xffd1ba96) else listOf(0xff405e36,0xff345580,0xff644881,0xff755421)
-    val colors=if(dark)darkColorScheme(background=if(theme==2)Color.Black else Color(0xff111315),surface=if(theme==2)Color(0xff151515) else Color(0xff212427),primary=Color(palette[accent]))
-        else lightColorScheme(background=Color(0xfffaf9f6),surface=Color(0xffeeede9),primary=Color(palette[accent]))
+    val colors=if(dark)darkColorScheme(background=if(theme==2)Color.Black else Color(0xff111315),surface=if(theme==2)Color(0xff181a1c) else Color(0xff212427),primary=Color(palette[accent]))
+        else lightColorScheme(background=Color(0xfff2f4f2),surface=Color(0xffffffff),primary=Color(palette[accent]))
     fun style(n:Int){theme=n;prefs.edit().putInt("style",n).apply()}
     val retained=androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-    MaterialTheme(colorScheme=colors){
+    val type=Typography()
+    MaterialTheme(colorScheme=colors,typography=Typography(
+        labelLarge=type.labelLarge.copy(fontSize=16.sp,lineHeight=21.sp),
+        bodyLarge=type.bodyLarge.copy(fontSize=17.sp,lineHeight=23.sp),
+        bodyMedium=type.bodyMedium.copy(fontSize=16.sp,lineHeight=22.sp)
+    )){
         if(locked || hidden){
             Surface(Modifier.fillMaxSize(),color=colors.background){
                 Box(contentAlignment=Alignment.Center){

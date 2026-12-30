@@ -135,6 +135,11 @@ fun Events(tr:(String)->String){
         if(!it)Toast.makeText(ctx,tr("Нет разрешения|Permission denied|Уруксат жок"),Toast.LENGTH_SHORT).show()
     }
     TextButton(onClick={show=!show}){Text(tr("Уведомления и обновления|Alerts and updates|Билдирүүлөр жана жаңыртуулар"))}
+    var atOpen by remember{mutableStateOf(p.getBoolean("checkAtOpen",true))}
+    Row(verticalAlignment=Alignment.CenterVertically){
+        Text(tr("Автопроверка версии при запуске|Check for updates on launch|Ачканда жаңыртууну текшерүү"),Modifier.weight(1f))
+        Switch(atOpen,{atOpen=it;p.edit().putBoolean("checkAtOpen",it).apply()})
+    }
     if(!show)return
     Text(tr("Проверки в фоне могут задерживаться. Не чаще раза в 15 минут.|Background checks may be delayed. At most every 15 minutes.|Текшерүү кечигиши мүмкүн. Аралыгы 15 мүнөттөн кем эмес."))
     @Composable fun toggle(key:String,title:String,save:()->Unit={}){
@@ -216,6 +221,40 @@ fun Events(tr:(String)->String){
         Row(verticalAlignment=Alignment.CenterVertically){
             Text(label,Modifier.weight(1f))
             TextButton(onClick={p.edit().remove(id).apply();refresh()}){Text("×")}
+        }
+    }
+}
+
+@Composable
+fun AutomaticUpdate(tr:(String)->String){
+    val ctx=LocalContext.current
+    val prefs=ctx.prefs()
+    var enabled by remember{mutableStateOf(prefs.getBoolean("checkAtOpen",true))}
+    var info by remember{mutableStateOf<JSONObject?>(null)}
+    DisposableEffect(prefs){
+        val listener=android.content.SharedPreferences.OnSharedPreferenceChangeListener{p,k->if(k=="checkAtOpen")enabled=p.getBoolean(k,true)}
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose{prefs.unregisterOnSharedPreferenceChangeListener(listener)}
+    }
+    LaunchedEffect(enabled){
+        if(!enabled){info=null;return@LaunchedEffect}
+        val now=System.currentTimeMillis()
+        val cached=prefs.getString("latestInfo",null)
+        val release=if(cached!=null && now-prefs.getLong("lastAuto",0) in 0L..21600000L)
+            runCatching{JSONObject(cached)}.getOrNull()
+        else withContext(Dispatchers.IO){runCatching{latest()}.getOrNull()}?.also{
+            prefs.edit().putString("latestInfo",it.toString()).putLong("lastAuto",now).apply()
+        }
+        if(release!=null && newer(release.optString("tag_name"),ctx.version()) && release.optString("tag_name")!=prefs.getString("dismissed",""))info=release
+    }
+    info?.let{r->
+        val tag=r.getString("tag_name")
+        Panel{
+            Row(verticalAlignment=Alignment.CenterVertically){
+                Text(tr("Доступно обновление|Update available|Жаңыртуу бар")+" · "+tag,Modifier.weight(1f))
+                TextButton(onClick={prefs.edit().putString("dismissed",tag).apply();info=null}){Text("×")}
+            }
+            InstallRelease(r,tr)
         }
     }
 }

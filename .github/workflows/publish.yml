@@ -56,9 +56,11 @@ jobs:
           grep -F "package: name='kg.tabls' " package.txt | grep -F "versionName='$VERSION'"
           if grep -q application-debuggable package.txt; then exit 1; fi
           unzip -tq "$apk"
+          zip -q "Tabls-$VERSION.zip" "$apk"
+          unzip -p "Tabls-$VERSION.zip" "$apk" | cmp - "$apk"
           sha256sum "$apk" > "$apk.sha256"
       - name: Publish release with APK and checksum
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v$VERSION" "Tabls-$VERSION.apk" "Tabls-$VERSION.apk.sha256" --target "$GITHUB_SHA" --title "Tabls $VERSION" --notes-file CHANGELOG.md --latest
+          gh release create "v$VERSION" "Tabls-$VERSION.apk" "Tabls-$VERSION.apk.sha256" "Tabls-$VERSION.zip" --target "$GITHUB_SHA" --title "Tabls $VERSION" --notes-file CHANGELOG.md --latest

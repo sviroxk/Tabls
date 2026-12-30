@@ -167,14 +167,17 @@ fun Market(e:Entry,tr:(String)->String,applyPrice:(String)->Unit){
     var status by remember(symbol,cur,provider){mutableStateOf("")}
     TextButton(onClick={enabled=!enabled;auto=false;attempt=0;follow=false}){Text(tr(if(enabled)"Скрыть котировки|Hide quotes|Бааны жашыруу" else "Котировки и курсы|Prices and rates|Баалар жана курстар"))}
     if(!enabled)return
-    Text(tr(if(fx)"Метка = исходная валюта (USD), валюта = целевая (KGS). Справочный курс.|Label = source (USD), currency = target (KGS). Reference rates.|Белги = баштапкы валюта, валюта = максаттуу курс." else "Тикер акции в USD или криптовалюты (BTC). Данные могут запаздывать.|Stock ticker in USD or crypto (BTC). Data may be delayed.|Акция же крипто белгиси (BTC). Маалымат кечигиши мүмкүн."))
-    Box{
-        OutlinedButton(onClick={menu=true}){Text("$provider  ▾")}
-        DropdownMenu(expanded=menu,onDismissRequest={menu=false}){
-            sources.forEach{s->DropdownMenuItem(text={Text(s)},onClick={auto=false;attempt=0;provider=s;menu=false})}
+    Text(tr(if(fx)"Справочный курс с датой источника|Reference rate with date|Датасы бар курс" else "Котировки могут запаздывать|Quotes may be delayed|Баа кечигиши мүмкүн"))
+    val sourceTitle=tr("Источник данных|Data provider|Маалымат булагы")
+    SelectLine(provider,sourceTitle){menu=true}
+    if(menu)PickSheet(sourceTitle,sources.map{Pick(it,when(it){"Finnhub","Twelve Data"->tr("Личный API-ключ|Personal API key|Жеке API ачкычы");else->tr("Без ключа|No key required|Ачкычсыз")})},sources.indexOf(provider),tr,{menu=false}){auto=false;attempt=0;provider=sources[it]}
+    val needsKey=provider in listOf("Finnhub","Twelve Data")
+    var live by remember{mutableStateOf(true)}
+    LaunchedEffect(enabled,live,token,provider,symbol,cur){
+        if(enabled && live && (!needsKey || token.length>=4) && symbol.isNotBlank() && cur.length>=3){
+            delay(900);auto=true;attempt++
         }
     }
-    val needsKey=provider in listOf("Finnhub","Twelve Data")
     if(needsKey)OutlinedTextField(token,{tokens[provider]=it.trim().take(256);auto=false;attempt=0;status=""},Modifier.fillMaxWidth(),
         label={Text(tr("Личный API-ключ на сеанс|Personal session API key|Жеке API ачкычы"))},singleLine=true,visualTransformation=PasswordVisualTransformation())
     if(needsKey)Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
@@ -183,9 +186,9 @@ fun Market(e:Entry,tr:(String)->String,applyPrice:(String)->Unit){
     }
     Row{
         TextButton(enabled=!needsKey || token.isNotBlank(),onClick={attempt++}){Text(tr("Обновить|Refresh|Жаңыртуу"))}
-        TextButton(enabled=!needsKey || token.isNotBlank(),onClick={auto=!auto;attempt=if(auto)1 else 0}){Text(if(auto)tr("■ Стоп|■ Stop|■ Токтотуу") else if(fx)"↻ 1 h" else if(provider=="Twelve Data" || fallback)"↻ 60 s" else "↻ 5 s")}
+        TextButton(enabled=!needsKey || token.isNotBlank(),onClick={live=!auto;auto=live;attempt=if(auto)1 else 0;follow=false}){Text(if(auto)tr("■ Стоп|■ Stop|■ Токтотуу") else if(fx)"↻ 1 h" else if(provider=="Twelve Data" || fallback)"↻ 60 s" else "↻ 5 s")}
     }
-    LaunchedEffect(attempt,auto,provider,symbol,cur,fallback){
+    LaunchedEffect(attempt,auto,provider,symbol,cur,fallback,token){
         if(attempt==0){status="";return@LaunchedEffect}
         if(!auto && quote?.symbol!="$symbol/$cur" && status.isEmpty())delay(200)
         do{

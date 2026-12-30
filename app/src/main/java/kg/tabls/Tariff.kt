@@ -76,14 +76,11 @@ fun TariffPanel(e:Entry,tr:(String)->String,update:(Entry)->Unit){
         menu=false
         advanced=true
     }
-    Box{
-        OutlinedButton(onClick={menu=true}){Text(plan.name.ifEmpty{tr("Выбрать тариф|Choose fees|Тариф тандоо")}+"  ▾")}
-        DropdownMenu(expanded=menu,onDismissRequest={menu=false}){
-            for(a in listOf(local,defaults))for(i in 0 until a.length()){
-                val j=a.getJSONObject(i)
-                DropdownMenuItem(text={Text(j.getString("name"))},onClick={applyPlan(j)})
-            }
-        }
+    val label=tr("Тариф брокера|Broker plan|Брокер тарифи")
+    SelectLine(plan.name.ifEmpty{tr("Выбрать тариф|Choose fees|Тариф тандоо")},label){menu=true}
+    if(menu){
+        val plans=listOf(local,defaults).flatMap{a->List(a.length()){a.getJSONObject(it)}}
+        PickSheet(label,plans.map{Pick(it.getString("name"),it.getString("currency")+" · "+it.getString("rate")+" %","%")},plans.indexOfFirst{it.getString("name")==plan.name},tr,{menu=false}){applyPlan(plans[it])}
     }
     for(i in 0 until defaults.length()){
         val j=defaults.getJSONObject(i)

@@ -171,51 +171,38 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
     val cur=current.currency
     val output=number(amount)+" "+spec.unit.ifEmpty{cur}
     val accent=if((amount?.signum()?:0)<0)c.error else c.primary
-    val tabs=listOf("Расчёт|Calculate|Эсеп","История|History|Тарых","★","Ещё|More|Дагы")
+    var quick by remember{mutableStateOf(false)}
     val scroll=rememberScrollState()
     LaunchedEffect(page,t){scroll.scrollTo(0)}
     Surface(Modifier.fillMaxSize(),color=c.background) {
       Column(Modifier.safeDrawingPadding().imePadding()){
         Row(Modifier.fillMaxWidth().padding(horizontal=18.dp),verticalAlignment=Alignment.CenterVertically){
             Text("Tabls",Modifier.weight(1f),fontSize=25.sp)
-            TextButton(onClick={privacy=!privacy}){Text(if(privacy)"○" else "•••")}
+            IconButton(onClick={if(privacy)privacy=false else quick=true},modifier=Modifier.semantics{contentDescription=tr("Быстрое меню|Quick menu|Меню")}){Text(if(privacy)"○" else "•••",fontSize=21.sp)}
             TextButton(onClick={lang=(lang+1)%3;prefs.edit().putInt("lang",lang).apply()}){Text(listOf("RU","EN","KY")[lang])}
             TextButton(onClick=theme){Text("◐",fontSize=24.sp)}
         }
+        if(!privacy)AutomaticUpdate(::tr)
         if(saved.isFailure)Text(tr(error),color=c.error)
         if(privacy){
             Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center){Text("•••")}
         }else Column(Modifier.weight(1f).verticalScroll(scroll).padding(horizontal=18.dp,vertical=10.dp),
             verticalArrangement=Arrangement.spacedBy(12.dp)){
           if(page==0){
-            Text(tr(spec.name)+"  ▾",Modifier.fillMaxWidth().clickable{choose=true}.padding(vertical=8.dp),fontSize=24.sp)
+            SelectLine(tr(spec.name),tr("Калькулятор|Calculator|Калькулятор")){choose=true}
+            Panel{
             Text(tr(if(t==0)"Чистая прибыль|Net profit|Таза пайда" else spec.output),color=c.onSurfaceVariant)
-            Text(output,fontSize=32.sp,lineHeight=38.sp,color=accent,modifier=Modifier.clickable{
+            Text(output,fontSize=34.sp,lineHeight=40.sp,fontWeight=androidx.compose.ui.text.font.FontWeight.Bold,color=accent,modifier=Modifier.clickable{
                 if(amount!=null)Toast.makeText(context,amount.stripTrailingZeros().toPlainString(),Toast.LENGTH_LONG).show()
             })
             if(!valid)Text(tr("Проверь значения|Check inputs|Маанилерди текшериңиз"),color=c.error)
             if(result!=null && t==0){
                 Text(number(result[5].movePointRight(2).divide(result[3],2,HALF_UP))+" %",color=accent)
             }
-            Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
-                OutlinedTextField(current.symbol,{if(it.matches(Regex("[A-Za-z0-9._/ -]{0,24}")))replace(current.copy(symbol=it))},
-                    Modifier.weight(1.6f),singleLine=true,label={Text(tr("Тикер / метка|Ticker / label|Белги"))})
-                OutlinedTextField(cur,{if(it.matches(Regex("[a-zA-Z]{0,8}")))replace(current.copy(currency=it.uppercase(Locale.ROOT)))},
-                    Modifier.weight(1f),singleLine=true,label={Text(tr("Валюта|Currency|Валюта"))})
             }
-            if(t==0){
-                var assetPicker by remember{mutableStateOf(false)}
-                val types=listOf("Акции|Stocks|Акциялар","ETF","Облигации|Bonds|Облигациялар","Криптовалюта|Crypto|Криптовалюта","Металлы|Metals|Металлдар","Валюты|Currencies|Валюталар","Другое|Other|Башка")
-                Box {
-                    TextButton(onClick={assetPicker=true}){Text(tr(types[current.asset])+" ▾")}
-                    DropdownMenu(expanded=assetPicker,onDismissRequest={assetPicker=false}){
-                        types.forEachIndexed{i,n->DropdownMenuItem(text={Text(tr(n))},onClick={assetPicker=false;replace(current.copy(asset=i))})}
-                    }
-                }
-            }
-            CurrencyList(::tr){replace(current.copy(currency=it))}
+            Panel{ Instruments(current,lang,::tr,::replace) }
             if(original!=null)TextButton(onClick={original=null;current=current.copy(star=false);edited=true}){Text(tr("Редактирование · создать копию|Editing · make a copy|Түзөтүү · көчүрүү"))}
-            if(t==0 || t==8)Market(current,::tr){value->replace(current.copy(fields=f.toMutableList().also{it[if(t==0)2 else 1]=value}))}
+            if(t==0 || t==8)Panel{Market(current,::tr){value->replace(current.copy(fields=f.toMutableList().also{it[if(t==0)2 else 1]=value}))}}
             if(t==0)Row(verticalAlignment=Alignment.CenterVertically){
                 Text(tr("Цена за единицу|Per unit|Бирдик баасы"),Modifier.weight(1f))
                 Switch(current.each,{mode->
@@ -241,7 +228,7 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
                             if(!expanded)break
                         }
                         val label=fieldLabel(i)
-                        Row(Modifier.heightIn(min=54.dp),verticalAlignment=Alignment.CenterVertically){
+                        Row(Modifier.heightIn(min=62.dp),verticalAlignment=Alignment.CenterVertically){
                             Text(label,Modifier.weight(1.35f))
                             BasicTextField(f[i],{next->
                                 if(next.matches(Regex("[0-9]{0,30}([.,][0-9]{0,30})?")))
@@ -327,10 +314,7 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
                     Text(number(result[7])+" + "+number(result[9])+" − "+number(result[6])+" − "+number(result[2])+" − "+number(result[8])+" = "+number(result[5]))
                 }
                 val soldCount=current.soldQty.ifEmpty{f[0]}.decimal()
-                Text(tr("Цена покупки / продажи|Buy / sell price|Алуу / сатуу баасы")+" · "+number(result[6].divide(soldCount,mc))+" / "+number(result[7].divide(soldCount,mc)))
-                Text(tr("Суммы за проданную часть|Gross totals for sold units|Сатылган бөлүктүн суммасы")+" · "+number(result[6])+" / "+number(result[7]))
-                Text(tr("Потрачено|Spent|Чыгым")+"   "+number(result[3])+" "+cur)
-                Text(tr("К получению|Net proceeds|Ала турган сумма")+"   "+number(result[4])+" "+cur,fontSize=21.sp)
+                Summary(result,soldCount,cur,::number,::tr)
             }
             if(t==0 && result!=null)TradeCharts(result,result[8],::tr)
             if(t==14 || t==2)TaxHelp(::tr){rate->replace(current.copy(fields=f.toMutableList().also{it[if(t==14)2 else 3]=rate}))}
@@ -397,13 +381,17 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
                 HorizontalDivider()
             }
           }else{
-            settings(::tr)
-            Events(::tr)
+            Text(tr("Настройки|Settings|Жөндөөлөр"),fontSize=26.sp)
+            Panel{settings(::tr)}
+            Panel{Events(::tr)}
+            Panel{
             TextButton(onClick={mode=(mode+1)%modeNames.size;prefs.edit().putInt("rounding",mode).apply()}){
                 Text(tr("Округление|Rounding|Тегеректөө")+" · "+tr(modeNames[mode]))
             }
             Text((if(digitKey=="digits")"" else "BTC · ")+tr("Знаков после запятой|Decimal places|Үтүрдөн кийинки сандар")+" · "+digits)
             Slider(digits.toFloat(),{digits=it.toInt()},valueRange=0f..30f,steps=29,onValueChangeFinished={prefs.edit().putInt(digitKey,digits).apply()})
+            }
+            Panel{
             Text(tr("Данные на устройстве|Local storage|Жергиликтүү маалымат"),fontSize=22.sp)
             Text(tr("После паузы расчёт сохраняется в историю. Лимит 500 записей. Перед удалением приложения сохрани копию. JSON не зашифрован.|History saves after a pause. Limit 500 records. Export before uninstalling. JSON is unencrypted.|Тарых тыныгуудан кийин сакталат. Чек 500 жазуу. Өчүрүүдөн мурун көчүрмө алыңыз. JSON шифрленбейт."))
             Button(onClick={export.launch("Tabls.json")}){Text(tr("Сохранить JSON|Export JSON|JSON сактоо"))}
@@ -413,17 +401,28 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
             TextButton(onClick={wipe=true}){Text(tr("Стереть все данные приложения|Erase all app data|Бардык маалыматты тазалоо"),color=c.error)}
             if(wipe)AlertDialog(onDismissRequest={wipe=false},title={Text(tr("Удалить историю, тарифы и настройки навсегда?|Permanently erase history, plans and settings?|Тарыхты, тарифтерди жана жөндөөлөрдү өчүрөсүзбү?"))},confirmButton={TextButton(onClick={context.getSystemService(android.app.ActivityManager::class.java).clearApplicationUserData()}){Text(tr("Удалить|Erase|Өчүрүү"))}},dismissButton={TextButton(onClick={wipe=false}){Text(tr("Отмена|Cancel|Жокко чыгаруу"))}})
             TextButton(onClick={deleting=true}){Text(tr("Удалить историю|Clear history|Тарыхты тазалоо"),color=c.error)}
+            }
         }}
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
-            tabs.forEachIndexed{i,s->TextButton(onClick={store();page=i;query=""}){Text(tr(s),color=if(i==page)c.primary else c.onSurfaceVariant)}}
-        }
+        if(!privacy)Dock(page,::tr){store();page=it;query=""}
       }
     }
-    if(choose)AlertDialog(onDismissRequest={choose=false},confirmButton={},text={
-        Column(Modifier.verticalScroll(rememberScrollState())){
-            tools.forEachIndexed{i,v->Text(tr(v.name),Modifier.fillMaxWidth().clickable{store();open(drafts[i]?:initial(i))}.padding(vertical=13.dp),color=if(i==t)c.primary else c.onSurface)}
+    if(choose)PickSheet(tr("Калькуляторы|Calculators|Калькуляторлор"),toolPicks(::tr),t,::tr,{choose=false}){i->
+        if(i!=t){store();open(drafts[i]?:initial(i))}
+    }
+    if(quick)PickSheet(tr("Быстрое меню|Quick menu|Меню"),listOf(
+        Pick(tr("Скрыть экран|Hide screen|Экранды жашыруу"),mark="◉"),
+        Pick(tr("Открыть калькуляторы|All calculators|Калькуляторлор"),mark="±"),
+        Pick(tr("Сохранить копию JSON|Export JSON|JSON сактоо"),tr("Без шифрования|Unencrypted|Шифрленбейт"),"↓"),
+        Pick(tr("Настройки|Settings|Жөндөөлөр"),mark="⚙")
+    ),-1,::tr,{quick=false}){i->
+        store()
+        when(i){
+            0->privacy=true
+            1->{page=0;choose=true}
+            2->export.launch("Tabls.json")
+            else->page=3
         }
-    })
+    }
     if(pending!=null || deleting)AlertDialog(onDismissRequest={pending=null;deleting=false},
         title={Text(if(deleting)tr("Удалить все записи?|Delete all records?|Баарын өчүрөсүзбү?") else tr("Добавить записи из копии?|Merge backup?|Көчүрмөнү кошосузбу?"))},
         confirmButton={TextButton(onClick={
@@ -440,19 +439,3 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
         }){Text("OK")}},dismissButton={TextButton(onClick={pending=null;deleting=false}){Text(tr("Отмена|Cancel|Жокко чыгаруу"))}})
 }
 
-@Composable
-private fun CurrencyList(tr:(String)->String,select:(String)->Unit){
-    var visible by remember{mutableStateOf(false)}
-    TextButton(onClick={visible=true}){Text(tr("Выбрать валюту ▾|Choose currency ▾|Валютаны тандоо ▾"))}
-    if(!visible)return
-    var query by remember{mutableStateOf("")}
-    val codes=remember{(listOf("USD","KGS","EUR","RUB","KZT","BTC","ETH","USDT")+java.util.Currency.getAvailableCurrencies().map{it.currencyCode}.sorted()).distinct()}
-    AlertDialog(onDismissRequest={visible=false},confirmButton={TextButton(onClick={visible=false}){Text("×")}},text={
-        Column{
-            OutlinedTextField(query,{query=it},singleLine=true,label={Text(tr("Поиск|Search|Издөө"))})
-            Column(Modifier.heightIn(max=320.dp).verticalScroll(rememberScrollState())){
-                codes.filter{it.contains(query,true)}.forEach{code->TextButton(onClick={select(code);visible=false},modifier=Modifier.fillMaxWidth()){Text(code)}}
-            }
-        }
-    })
-}
