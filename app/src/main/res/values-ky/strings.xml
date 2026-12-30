@@ -1,0 +1,25 @@
+<resources>
+    <string name="title">Сатуудан түшкөн пайда</string>
+    <string name="profit">Таза пайда</string>
+    <string name="qty">Акциялардын саны</string>
+    <string name="buy">Сатып алуу суммасы</string>
+    <string name="sale">Сатуу суммасы</string>
+    <string name="rate">Комиссия, %</string>
+    <string name="minimum">Ордер үчүн минимум</string>
+    <string name="unit">Ар бир акция үчүн</string>
+    <string name="fixed">Туруктуу төлөм</string>
+    <string name="tax">Жалпы салык</string>
+    <string name="fees">Комиссиялар</string>
+    <string name="proceeds">Ала турган сумма</string>
+    <string name="bought">Сатып алуу</string>
+    <string name="sold">Сатуу</string>
+    <string name="reset">Тазалоо</string>
+    <string name="note">Бир сатып алуу жана бир сатуу ордери. Үлүштөр үчүн төлөм пропорционалдуу. Минимум пайыздык комиссияга тиешелүү.</string>
+    <string name="invalid">Санды жана суммаларды киргизиңиз. Үтүрдүн эки жагында 30 цифрага чейин.</string>
+    <string name="theme">Теманы өзгөртүү</string>
+    <string name="each">Бир акциянын баасы</string>
+    <string name="totals">Жалпы суммалар</string>
+    <string name="currency">Валюта</string>
+    <string name="example">Мисал</string>
+    <string name="cost">Сатып алуу чыгымы</string>
+</resources>

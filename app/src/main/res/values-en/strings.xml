@@ -1,0 +1,25 @@
+<resources>
+    <string name="title">Sale profit</string>
+    <string name="profit">Net profit</string>
+    <string name="qty">Shares</string>
+    <string name="buy">Purchase amount</string>
+    <string name="sale">Sale amount</string>
+    <string name="rate">Rate, %</string>
+    <string name="minimum">Minimum per order</string>
+    <string name="unit">Per share</string>
+    <string name="fixed">Flat fee</string>
+    <string name="tax">Total tax</string>
+    <string name="fees">Fees</string>
+    <string name="proceeds">Net proceeds</string>
+    <string name="bought">Buy</string>
+    <string name="sold">Sell</string>
+    <string name="reset">Reset</string>
+    <string name="note">One buy and one sell order. Fractional fees are proportional. Minimum applies to the percentage fee.</string>
+    <string name="invalid">Enter shares and amounts. Up to 30 digits on each side of the decimal point.</string>
+    <string name="theme">Switch theme</string>
+    <string name="each">Per share price</string>
+    <string name="totals">Totals</string>
+    <string name="currency">Currency</string>
+    <string name="example">Example</string>
+    <string name="cost">Purchase cost</string>
+</resources>

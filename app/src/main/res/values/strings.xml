@@ -1,0 +1,25 @@
+<resources>
+    <string name="title">Прибыль от продажи</string>
+    <string name="profit">Чистая прибыль</string>
+    <string name="qty">Количество акций</string>
+    <string name="buy">Сумма покупки</string>
+    <string name="sale">Сумма продажи</string>
+    <string name="rate">Комиссия, %</string>
+    <string name="minimum">Минимум за ордер</string>
+    <string name="unit">За акцию</string>
+    <string name="fixed">Фиксированная плата</string>
+    <string name="tax">Налог за сделку</string>
+    <string name="fees">Комиссии</string>
+    <string name="proceeds">К получению</string>
+    <string name="bought">Покупка</string>
+    <string name="sold">Продажа</string>
+    <string name="reset">Сбросить</string>
+    <string name="note">Один ордер на покупку и один на продажу. Для долей плата пропорциональна количеству. Минимум применяется к проценту.</string>
+    <string name="invalid">Введи количество и суммы. До 30 цифр с каждой стороны запятой.</string>
+    <string name="theme">Сменить тему</string>
+    <string name="each">Цена за акцию</string>
+    <string name="totals">Общие суммы</string>
+    <string name="currency">Валюта</string>
+    <string name="example">Пример</string>
+    <string name="cost">Расходы на покупку</string>
+</resources>
