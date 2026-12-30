@@ -1,0 +1,1 @@
+{"build":{"preview":{"distribution":"internal","android":{"gradleCommand":":app:assembleDebug","applicationArchivePath":"app/build/outputs/apk/debug/*.apk","withoutCredentials":true}}}}

@@ -1,0 +1,70 @@
+package kg.tabls
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.AtomicFile
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class Entry(val type:Int,val symbol:String,val currency:String,val fields:List<String>,
+                 val each:Boolean=false,val star:Boolean=false,val time:Long=System.currentTimeMillis(),
+                 val buyParts:String="",val sellParts:String="") {
+    fun json()=JSONObject().put("type",type).put("symbol",symbol).put("currency",currency)
+        .put("fields",JSONArray(fields)).put("each",each).put("star",star).put("time",time)
+        .put("buyParts",buyParts).put("sellParts",sellParts)
+}
+fun encode(rows:List<Entry>)=JSONObject().put("tabls",2).put("records",JSONArray(rows.map{it.json()})).toString()
+fun decode(text:String):List<Entry> {
+    val root=JSONObject(text)
+    require(root.getInt("tabls")==2)
+    val a=root.getJSONArray("records")
+    require(a.length()<=500)
+    return List(a.length()) { n ->
+        val j=a.getJSONObject(n)
+        val t=j.getInt("type")
+        val f=j.getJSONArray("fields")
+        require(f.length()==if(t==0) 8 else tools[t].fields.size)
+        val symbol=j.getString("symbol")
+        val cur=j.getString("currency")
+        require(symbol.matches(Regex("[A-Za-z0-9._/ -]{0,24}")) && cur.matches(Regex("[A-Z]{0,8}")))
+        Entry(t,symbol,cur,List(f.length()){ f.getString(it).also { v -> v.decimal() } },
+            j.getBoolean("each"),j.getBoolean("star"),j.getLong("time"),
+            j.optString("buyParts").also{require(it.matches(Regex("[0-9.,; ]{0,512}")))},
+            j.optString("sellParts").also{require(it.matches(Regex("[0-9.,; ]{0,512}")))})
+    }
+}
+
+class Vault(context:Context) {
+    private val file=AtomicFile(context.filesDir.resolve("vault"))
+    private val key:SecretKey by lazy {
+        val ks=KeyStore.getInstance("AndroidKeyStore").apply{ load(null) }
+        ks.getKey("tabls",null) as? SecretKey ?: KeyGenerator.getInstance("AES","AndroidKeyStore").run {
+            init(KeyGenParameterSpec.Builder("tabls",KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
+            generateKey()
+        }
+    }
+    private fun cipher()=Cipher.getInstance("AES/GCM/NoPadding")
+    fun read():List<Entry>{
+        if(!file.baseFile.exists()) return emptyList()
+        val bytes=file.readFully()
+        val c=cipher()
+        c.init(Cipher.DECRYPT_MODE,key,GCMParameterSpec(128,bytes.copyOfRange(0,12)))
+        return decode(String(c.doFinal(bytes,12,bytes.size-12),Charsets.UTF_8))
+    }
+    fun write(rows:List<Entry>){
+        val c=cipher()
+        c.init(Cipher.ENCRYPT_MODE,key)
+        require(c.iv.size==12)
+        val data=c.iv+c.doFinal(encode(rows).toByteArray())
+        val stream=file.startWrite()
+        try {stream.write(data);file.finishWrite(stream)}
+        catch(e:Exception){file.failWrite(stream);throw e}
+    }
+}

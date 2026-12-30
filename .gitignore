@@ -1,7 +1,12 @@
 .gradle/
+.kotlin/
 build/
 .cxx/
 local.properties
 *.jks
 *.keystore
 .idea/
+node_modules
+.expo/
+.env*
+*.apk
