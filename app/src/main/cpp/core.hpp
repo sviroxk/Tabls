@@ -16,16 +16,18 @@ class Decimal {
     }
     std::string aligned(size_t s) const {
         auto a = digits + std::string(s-scale, '0');
+        if (a.size()>256) throw std::overflow_error("coefficient");
         return std::string(2 + 256 - a.size(), '0') + a;
     }
 public:
-    explicit Decimal(std::string s) : scale(0) {
+    explicit Decimal(std::string s, bool derived=false) : scale(0) {
+        const size_t bound=derived?60:30;
         auto pos = s.find('.');
         if (pos != std::string::npos) {
             scale = s.size()-pos-1;
             s.erase(pos,1);
         }
-        if (s.empty() || scale>30 || s.size()-scale>30 ||
+        if (s.empty() || scale>bound || s.size()-scale>bound ||
             s.find_first_not_of("0123456789")!=std::string::npos)
             throw std::invalid_argument("decimal");
         *this = Decimal(s,scale);
@@ -76,7 +78,7 @@ public:
 };
 using Fields=std::array<std::string,8>;
 inline Fields calculate(const Fields& f) {
-    Decimal qty(f[0]), buy(f[1]), sale(f[2]), rate(f[3]), minimum(f[4]),
+    Decimal qty(f[0]), buy(f[1],true), sale(f[2],true), rate(f[3]), minimum(f[4]),
             unit(f[5]), fixed(f[6]), tax(f[7]);
     if(qty.str()=="0" || buy.str()=="0") throw std::invalid_argument("zero");
     auto fee=[&](Decimal total){

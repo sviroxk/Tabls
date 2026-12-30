@@ -78,11 +78,13 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
     var query by remember { mutableStateOf("") }
     var privacy by remember {mutableStateOf(false)}
     var pending by remember { mutableStateOf<List<Entry>?>(null) }
+    val plans=remember{context.getSharedPreferences("plans",0)}
+    var importedPlans by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf(false) }
     val drafts=remember {mutableMapOf<Int,Entry>()}
-    fun save(list:List<Entry>){
-        if(saved.isFailure || list.size>500) {notice(error); return}
-        runCatching { vault.write(list); rows=list }.onFailure{notice(error)}
+    fun save(list:List<Entry>):Boolean{
+        if(saved.isFailure || list.size>500) {notice(error); return false}
+        return runCatching { vault.write(list); rows=list }.onFailure{notice(error)}.isSuccess
     }
     fun open(e:Entry){
         drafts[current.type]=current
@@ -94,7 +96,7 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
     }
     val export=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) {uri->
         if(uri!=null) runCatching {
-            requireNotNull(context.contentResolver.openOutputStream(uri,"wt")).use{ it.write(encode(rows).toByteArray()) }
+            requireNotNull(context.contentResolver.openOutputStream(uri,"wt")).use{ it.write(backup(rows,plans.getString("saved","[]")?:"[]").toByteArray()) }
             notice("Копия создана|Backup saved|Көчүрмө сакталды")
         }.onFailure { notice(error) }
     }
@@ -106,7 +108,9 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
                 while(true){val n=it.read(buf);if(n<0)break;out.append(buf,0,n);require(out.length<=8000000)}
                 out.toString()
             }
-            pending=decode(text)
+            val entries=decode(text)
+            importedPlans=mergedPlans(text,plans.getString("saved","[]")?:"[]")
+            pending=entries
         }.onFailure { notice(error) }
     }
     fun replace(e:Entry){current=e;edited=true}
@@ -134,14 +138,23 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
         if(valid && edited){
             val next=current.copy(time=System.currentTimeMillis())
             val others=rows.filterNot{it.copy(time=0,star=false)==next.copy(time=0,star=false) && !it.star}
-            save(listOf(next)+others)
-            edited=false
+            if(save(listOf(next)+others))edited=false
         }
     }
     LaunchedEffect(current,edited){if(edited && valid){delay(1500);store()}}
+    androidx.activity.compose.BackHandler(enabled=page!=0 || privacy || expanded){
+        when {
+            privacy -> privacy=false
+            page!=0 -> {page=0;query=""}
+            else -> expanded=false
+        }
+    }
     val c=MaterialTheme.colorScheme
     var digits by remember {mutableStateOf(prefs.getInt("digits",2))}
-    val fmt=remember(digits) {DecimalFormat("#,##0.00").apply{roundingMode=HALF_UP;maximumFractionDigits=digits;minimumFractionDigits=minOf(digits,2)}}
+    val modeNames=listOf("Ближайшее|Nearest|Жакын","К нулю|To zero|Нөлгө","Вверх|Ceiling|Жогору","Вниз|Floor|Төмөн")
+    var mode by remember{mutableIntStateOf(prefs.getInt("rounding",0))}
+    val rounding=listOf(HALF_UP,java.math.RoundingMode.DOWN,java.math.RoundingMode.CEILING,java.math.RoundingMode.FLOOR)[mode]
+    val fmt=remember(digits,mode,lang) {DecimalFormat("#,##0.00",java.text.DecimalFormatSymbols.getInstance(Locale.forLanguageTag(listOf("ru","en","ky")[lang]))).apply{roundingMode=rounding;maximumFractionDigits=digits;minimumFractionDigits=minOf(digits,2)}}
     fun number(n:BigDecimal?):String=when {
         n==null -> "—"
         n.abs()<BigDecimal("0.01") && n.signum()!=0 -> n.stripTrailingZeros().toPlainString()
@@ -342,12 +355,15 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
           }else{
             settings(::tr)
             Events(::tr)
+            TextButton(onClick={mode=(mode+1)%modeNames.size;prefs.edit().putInt("rounding",mode).apply()}){
+                Text(tr("Округление|Rounding|Тегеректөө")+" · "+tr(modeNames[mode]))
+            }
             Text(tr("Знаков после запятой|Decimal places|Үтүрдөн кийинки сандар")+" · "+digits)
             Slider(digits.toFloat(),{digits=it.toInt()},valueRange=0f..30f,steps=29,onValueChangeFinished={prefs.edit().putInt("digits",digits).apply()})
             Text(tr("Данные на устройстве|Local storage|Жергиликтүү маалымат"),fontSize=22.sp)
             Text(tr("После паузы расчёт сохраняется в историю. Лимит 500 записей. Перед удалением приложения сохрани копию. JSON не зашифрован.|History saves after a pause. Limit 500 records. Export before uninstalling. JSON is unencrypted.|Тарых тыныгуудан кийин сакталат. Чек 500 жазуу. Өчүрүүдөн мурун көчүрмө алыңыз. JSON шифрленбейт."))
             Button(onClick={export.launch("Tabls.json")}){Text(tr("Сохранить JSON|Export JSON|JSON сактоо"))}
-            CsvImport(::tr){pending=it}
+            CsvImport(::tr){importedPlans=null;pending=it}
             OutlinedButton(onClick={restore.launch(arrayOf("*/*"))}){Text(tr("Восстановить|Restore|Калыбына келтирүү"))}
             TextButton(onClick={deleting=true}){Text(tr("Удалить историю|Clear history|Тарыхты тазалоо"),color=c.error)}
         }}
@@ -364,7 +380,15 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
     if(pending!=null || deleting)AlertDialog(onDismissRequest={pending=null;deleting=false},
         title={Text(if(deleting)tr("Удалить все записи?|Delete all records?|Баарын өчүрөсүзбү?") else tr("Добавить записи из копии?|Merge backup?|Көчүрмөнү кошосузбу?"))},
         confirmButton={TextButton(onClick={
-            save(if(deleting)emptyList() else (pending.orEmpty()+rows).distinct().sortedByDescending{it.time})
+            if(save(if(deleting)emptyList() else (pending.orEmpty()+rows).distinct().sortedByDescending{it.time})){
+                if(deleting){drafts.clear();current=initial(0);edited=false}
+                else {
+                    importedPlans?.let{plans.edit().putString("saved",it).apply()}
+                    query=""
+                    page=1
+                }
+            }
+            importedPlans=null
             pending=null;deleting=false
         }){Text("OK")}},dismissButton={TextButton(onClick={pending=null;deleting=false}){Text(tr("Отмена|Cancel|Жокко чыгаруу"))}})
 }

@@ -65,7 +65,7 @@ fun TariffPanel(e:Entry,tr:(String)->String,update:(Entry)->Unit){
     val storage=remember{ctx.getSharedPreferences("plans",Context.MODE_PRIVATE)}
     var list by remember{mutableStateOf(storage.getString("saved","[]")?:"[]")}
     val local=remember(list){JSONArray(list)}
-    val catalog=remember{JSONObject(ctx.assets.open("tariffs.json").bufferedReader().use{it.readText()})}
+    val catalog=remember{ctx.catalogue()}
     val defaults=catalog.getJSONArray("templates")
     val plan=e.tariff
     var menu by remember{mutableStateOf(false)}
@@ -134,4 +134,33 @@ fun TariffPanel(e:Entry,tr:(String)->String,update:(Entry)->Unit){
         if((0 until local.length()).any{local.getJSONObject(it).getString("name")==plan.name})
             TextButton(onClick={persist(false)}){Text(tr("Удалить|Remove|Өчүрүү"))}
     }
+}
+
+fun Context.catalogue():JSONObject {
+    val builtin=JSONObject(assets.open("tariffs.json").bufferedReader().use{it.readText()})
+    val remote=getSharedPreferences("events",0).getString("catalogue",null)?:return builtin
+    return runCatching {
+        val doc=verifiedCatalogue(remote)
+        if(doc.getString("checked")>builtin.getString("checked"))doc else builtin
+    }.getOrDefault(builtin)
+}
+fun verifiedCatalogue(raw:String):JSONObject {
+    require(raw.length<=100000)
+    val doc=JSONObject(raw)
+    require(doc.getInt("version")==1)
+    java.time.LocalDate.parse(doc.getString("checked"))
+    val a=doc.getJSONArray("templates")
+    require(a.length() in 1..100)
+    for(i in 0 until a.length()){
+        val j=a.getJSONObject(i)
+        val url=java.net.URI(j.getString("source"))
+        require(url.scheme=="https" && url.host in setOf("www.interactivebrokers.com","s3-prod.minvest.kg","minvest.kg","www.minvest.kg"))
+        require(j.getString("currency").matches(Regex("[A-Z]{3,8}")))
+        require(j.getString("name").length in 1..50)
+        val t=Tariff.from(j)
+        require(t.base in setOf("percent","total"))
+        for(k in listOf("rate","minimum","unit","flat"))j.getString(k).decimal()
+        (t.sell+listOf(t.cap,t.limit)).filter{it.isNotEmpty()}.forEach{it.decimal()}
+    }
+    return doc
 }

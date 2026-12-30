@@ -1,32 +1,37 @@
-name: Android
-on: [push, pull_request, workflow_dispatch]
+name: Tabls APK
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+  android:
+    name: Build and verify Android APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - name: Test calculations
-        run: g++ -std=c++23 -Wall -Wextra -Werror tests/core.cpp -o /tmp/check && /tmp/check
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
       - uses: android-actions/setup-android@v3
-      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+      - name: Install pinned Android packages
+        run: sdkmanager "platforms;android-35" "build-tools;34.0.0" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - uses: actions/setup-node@v4
+      - name: Build APK and run tests
+        run: bash scripts/check.sh
+      - name: Upload installable APK
+        uses: actions/upload-artifact@v4
         with:
-          node-version: 22
-      - run: npm install --ignore-scripts --no-audit
-      - run: npm run apk
-      - run: bash scripts/check.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Tabls-preview
-          path: app/build/outputs/apk/debug/*.apk
+          name: Tabls-Android
+          path: dist/Tabls.apk
           if-no-files-found: error
+          compression-level: 0

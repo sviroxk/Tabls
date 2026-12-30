@@ -70,3 +70,32 @@ class Vault(context:Context) {
         catch(e:Exception){file.failWrite(stream);throw e}
     }
 }
+
+fun backup(rows:List<Entry>,plans:String):String =
+    JSONObject(encode(rows)).put("plans",JSONArray(plans)).toString()
+
+fun mergedPlans(backup:String,existing:String):String {
+    val incoming=JSONObject(backup).optJSONArray("plans")?:return existing
+    require(incoming.length()<=500)
+    val keep=JSONArray(existing)
+    val names=(0 until keep.length()).map{keep.getJSONObject(it).getString("name")}.toMutableSet()
+    for(i in 0 until incoming.length()){
+        val item=incoming.getJSONObject(i)
+        val spec=Tariff.from(item)
+        require(spec.name.isNotBlank() && spec.base in setOf("percent","total"))
+        if(!names.add(spec.name)) continue
+        val safe=spec.json()
+        val currency=item.getString("currency")
+        require(currency.matches(Regex("[A-Z]{1,8}")))
+        safe.put("currency",currency)
+        for(k in listOf("rate","minimum","unit","flat")){
+            val value=item.getString(k)
+            value.decimal()
+            safe.put(k,value)
+        }
+        (spec.sell+listOf(spec.cap,spec.limit)).filter{it.isNotEmpty()}.forEach{it.decimal()}
+        keep.put(safe)
+    }
+    require(keep.length()<=500)
+    return keep.toString()
+}

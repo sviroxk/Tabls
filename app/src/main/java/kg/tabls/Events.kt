@@ -94,11 +94,11 @@ class EventJob:JobService(){
                 }
                 runCatching{
                     if(p.getBoolean("rates",false) && today!=p.getString("checked","")){
-                        val doc=JSONObject(readFeed("https://raw.githubusercontent.com/sviroxk/Tabls/main/app/src/main/assets/tariffs.json"))
+                        val doc=verifiedCatalogue(readFeed("https://raw.githubusercontent.com/sviroxk/Tabls/main/app/src/main/assets/tariffs.json"))
                         val day=LocalDate.parse(doc.getString("checked"))
                         val old=LocalDate.parse(JSONObject(assets.open("tariffs.json").bufferedReader().use{it.readText()}).getString("checked"))
                         if(day>old && p.getString("tariffDay","")!=day.toString())notifyUser(4,"Обновлён справочник тарифов","Fee catalogue updated","Тарифтер жаңырды")
-                        p.edit().putString("tariffDay",day.toString()).putString("checked",today).apply()
+                        p.edit().putString("catalogue",doc.toString()).putString("tariffDay",day.toString()).putString("checked",today).apply()
                     }
                 }
             } finally {if(!Thread.currentThread().isInterrupted)jobFinished(params,false)}
