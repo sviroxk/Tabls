@@ -63,4 +63,24 @@ npm run release
 unset TABLS_STORE_PASS
 ```
 
-Файл `app/build/outputs/apk/release/app-release.apk` имеет идентификатор `kg.tabls`. Для обновления нужна та же подпись и увеличенный versionCode. Рабочий процесс GitHub публикует только артефакт запуска. Публикация в GitHub Releases выполняется отдельно владельцем.
+Файл `app/build/outputs/apk/release/app-release.apk` имеет идентификатор `kg.tabls`. Для обновления нужна та же подпись и увеличенный versionCode. Подписанный релиз публикуется отдельным процессом Publish signed Tabls APK.
+
+## Публикация из GitHub Actions
+
+1. Обновите номер версии, versionCode и CHANGELOG.md. Запустите Tabls APK отправкой кода в main. Дождитесь успешных тестов. Распакуйте артефакт Tabls-unsigned в пустой каталог, проверьте контрольную сумму из журнала.
+2. Сохраните ключ и пароль вне репозитория. Задайте TABLS_STORE и TABLS_STORE_PASS как в инструкции выше. Из корня проекта выполните команды, указав номер исходного запуска и версию.
+
+```bash
+set -e
+run=52801522536
+version=1.1.1
+sdk="$ANDROID_HOME/build-tools/35.0.0"
+"$sdk/apksigner" sign --alignment-preserved true --ks "$TABLS_STORE" --ks-key-alias tabls --ks-pass env:TABLS_STORE_PASS --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled false --v4-signing-enabled false --out signed.apk app-release-unsigned.apk
+unset TABLS_STORE_PASS
+"$sdk/apksigner" verify --print-certs signed.apk
+python3 scripts/signature.py extract app-release-unsigned.apk signed.apk release/current.json
+jq --argjson run "$run" --arg version "$version" '. + {run:$run,version:$version}' release/current.json > release/temp.json
+mv release/temp.json release/current.json
+```
+
+3. Отправьте отдельным коммитом release/current.json сразу после исходного коммита сборки. Этот файл содержит только публичный блок подписи, идентификатор запуска, версию и контрольные суммы. GitHub получает APK из успешного запуска, присоединяет подпись, проверяет сертификат, версию и целостность, затем публикует APK и SHA-256 в Releases. Закрытый ключ остаётся у подписывающего.

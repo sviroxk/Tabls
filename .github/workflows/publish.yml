@@ -1,0 +1,64 @@
+name: Publish signed Tabls APK
+on:
+  push:
+    branches: [main]
+    paths: ['release/current.json']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Validate originating build
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run=$(jq -er .run release/current.json)
+          version=$(jq -er .version release/current.json)
+          [[ "$run" =~ ^[0-9]+$ && "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          sha=$(git rev-parse HEAD^)
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg sha "$sha" '.head_sha==$sha and .event=="push" and .head_branch=="main" and .path==".github/workflows/android.yml" and .conclusion=="success"'
+          git diff --exit-code "$sha" HEAD -- app android tests gradle.properties settings.gradle.kts
+          git diff --exit-code "$sha" HEAD -- scripts/check.sh package.json app.json
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          name: Tabls-unsigned
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.source.outputs.run }}
+          path: unsigned
+      - name: Attach offline signature and verify Android package
+        run: |
+          set -euo pipefail
+          apk="Tabls-$VERSION.apk"
+          sdk="$ANDROID_HOME/build-tools/35.0.0"
+          python3 scripts/signature.py attach unsigned/app-release-unsigned.apk "$apk" release/current.json
+          "$sdk/apksigner" verify --verbose --print-certs "$apk" | tee verification.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 2f56e29dd4fcae0e400f3cd41df7891a4d8db04b393f5bfc902e1f9050c9e347' verification.txt
+          "$sdk/zipalign" -c -P 16 4 "$apk"
+          "$sdk/aapt" dump badging "$apk" > package.txt
+          grep -F "package: name='kg.tabls' " package.txt | grep -F "versionName='$VERSION'"
+          if grep -q application-debuggable package.txt; then exit 1; fi
+          unzip -tq "$apk"
+          sha256sum "$apk" > "$apk.sha256"
+      - name: Publish release with APK and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION" "Tabls-$VERSION.apk" "Tabls-$VERSION.apk.sha256" --target "$GITHUB_SHA" --title "Tabls $VERSION" --notes-file CHANGELOG.md --latest

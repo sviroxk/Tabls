@@ -3,6 +3,11 @@ name: Tabls APK
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'release/**'
+      - '*.md'
+      - '.github/workflows/publish.yml'
+      - 'scripts/signature.py'
   pull_request:
   workflow_dispatch:
 
