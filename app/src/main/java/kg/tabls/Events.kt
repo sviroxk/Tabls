@@ -46,7 +46,7 @@ private fun newer(a:String,b:String):Boolean{
 private fun schedule(ctx:Context){
     val p=ctx.prefs()
     val scheduler=ctx.getSystemService(JobScheduler::class.java)
-    if(p.all.keys.none{it.startsWith("alert.")} && listOf("updates","watch","date","rates").none{p.getBoolean(it,false)})scheduler.cancel(800)
+    if(p.all.keys.none{it.startsWith("alert.")} && listOf("updates","watch","date").none{p.getBoolean(it,false)})scheduler.cancel(800)
     else scheduler.schedule(JobInfo.Builder(800,ComponentName(ctx,EventJob::class.java))
         .setPeriodic(15*60*1000L).setPersisted(true).build())
 }
@@ -106,15 +106,6 @@ class EventJob:JobService(){
                         p.edit().putString("last",today).putString("shown",tag).apply()
                     }
                 }
-                runCatching{
-                    if(p.getBoolean("rates",false) && today!=p.getString("checked","")){
-                        val doc=verifiedCatalogue(readFeed("https://raw.githubusercontent.com/sviroxk/Tabls/main/app/src/main/assets/tariffs.json"))
-                        val day=LocalDate.parse(doc.getString("checked"))
-                        val old=LocalDate.parse(JSONObject(assets.open("tariffs.json").bufferedReader().use{it.readText()}).getString("checked"))
-                        if(day>old && p.getString("tariffDay","")!=day.toString())notifyUser(4,"Обновлён справочник тарифов","Fee catalogue updated","Тарифтер жаңырды")
-                        p.edit().putString("catalogue",doc.toString()).putString("tariffDay",day.toString()).putString("checked",today).apply()
-                    }
-                }
             } finally {if(!Thread.currentThread().isInterrupted)jobFinished(params,false)}
         }
         return true
@@ -157,7 +148,6 @@ fun Events(tr:(String)->String){
         }
     }
     toggle("updates","Новые версии GitHub|GitHub releases|Жаңы версиялар")
-    toggle("rates","Изменение тарифов|Fee updates|Тариф өзгөрүүлөрү")
     Text("Tabls "+ctx.version())
     OutlinedButton(onClick={
         scope.launch{

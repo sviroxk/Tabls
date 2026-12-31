@@ -43,9 +43,8 @@ private fun brokerResult(e:Entry, base:List<D>,v:List<D>):List<D>{
         } else emptyList()
         return orders.mapIndexed {i,value->
             val units=if(explicitlySplit)quantities[i] else if(i==0)equal else D.ZERO
-            val shareCost=unit*(if(plan.fraction)units.setScale(0,RoundingMode.CEILING) else units)
-            val percent=rate.movePointLeft(2)*value
-            var charge=if(plan.base=="total")maxOf(minimum,percent+shareCost)+flat else maxOf(minimum,percent)+shareCost+flat
+            val billedUnits=if(plan.fraction)units.setScale(0,RoundingMode.CEILING) else units
+            var charge=OrderFee(rate,minimum,unit,flat).charge(value,billedUnits,plan.base=="total")
             if(plan.cap.isNotBlank())charge=minOf(charge,value*plan.cap.decimal().movePointLeft(2))
             if(plan.limit.isNotBlank())charge=minOf(charge,plan.limit.decimal())
             if(plan.round>=0)charge.setScale(plan.round,RoundingMode.HALF_UP) else charge
@@ -135,14 +134,9 @@ fun TariffPanel(e:Entry,tr:(String)->String,update:(Entry)->Unit){
     }
 }
 
-fun Context.catalogue():JSONObject {
-    val builtin=JSONObject(assets.open("tariffs.json").bufferedReader().use{it.readText()})
-    val remote=getSharedPreferences("events",0).getString("catalogue",null)?:return builtin
-    return runCatching {
-        val doc=verifiedCatalogue(remote)
-        if(doc.getString("checked")>builtin.getString("checked"))doc else builtin
-    }.getOrDefault(builtin)
-}
+fun Context.catalogue():JSONObject =
+    assets.open("tariffs.json").bufferedReader().use { verifiedCatalogue(it.readText()) }
+
 fun verifiedCatalogue(raw:String):JSONObject {
     require(raw.length<=100000)
     val doc=JSONObject(raw)
@@ -177,20 +171,7 @@ fun verifiedCatalogue(raw:String):JSONObject {
 }
 
 val flowLabels=listOf("Дивиденды до налога|Gross dividends|Дивиденддер","Налог на дивиденды, %|Dividend tax, %|Дивиденд салыгы, %","Конвертация при покупке, %|Buy FX fee, %|Алууда алмашуу, %","Конвертация при продаже, %|Sell FX fee, %|Сатууда алмашуу, %","Вывод и прочие расходы|Withdrawal and other costs|Чыгаруу жана башка чыгымдар","Налог на прибыль, %|Gain tax, %|Пайда салыгы, %")
-fun tradeResult(e:Entry,base:List<D>,v:List<D>):List<D>{
-    val raw=brokerResult(e,base,v)
-    val x=e.flow.map{it.ifBlank{"0"}.decimal()}
-    require(x.size==6 && listOf(1,2,3,5).all{x[it]<=D("100")})
-    require(x[5].signum()==0 || v[7].signum()==0)
-    val buyFx=raw[6]*x[2].movePointLeft(2)
-    val sellFx=raw[7]*x[3].movePointLeft(2)
-    val gainTax=if(e.saleOnly)D.ZERO else maxOf(D.ZERO,raw[5]-buyFx-sellFx)*x[5].movePointLeft(2)
-    val dividendTax=if(e.saleOnly)D.ZERO else x[0]*x[1].movePointLeft(2)
-    val cost=raw[3]+buyFx
-    require(e.saleOnly || cost.signum()>0)
-    val tax=e.saleTaxes.map{it.ifBlank{"0"}.decimal()}
-    require(tax[0]<=D("100"))
-    val withheld=raw[7]*tax[0].movePointLeft(2)+tax[1]*e.orderCount(true).toBigDecimal()+tax[2]*e.soldQty.ifEmpty{e.fields[0]}.decimal()
-    val payout=raw[4]-sellFx-x[4]-gainTax-withheld
-    return listOf(raw[0],raw[1],raw[2]+buyFx+sellFx+x[4],cost,payout,payout-cost+x[0]-dividendTax,raw[6],raw[7],v[7]+gainTax+dividendTax+withheld,x[0],buyFx,sellFx,dividendTax)
+fun tradeResult(e:Entry,base:List<D>,inputs:List<D>):List<D>{
+    val broker=BrokerTotals.from(brokerResult(e,base,inputs))
+    return settle(e,broker,inputs.last())
 }

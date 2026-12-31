@@ -57,7 +57,9 @@ class MainActivity : ComponentActivity() {
 }
 
 private fun initial(t:Int)=Entry(t,when(t){0->"NVDA";8->"USD";else->""},if(t==8)"KGS" else "USD",
-    if(t==0) sample.toList() else tools[t].initial)
+    if(t==0) sample.toList() else tools[t].initial).let{example->
+        if(example.isTarget)example.investorExample() else example
+    }
 
 @Composable
 private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,settings:@Composable ((String)->String)->Unit) {
@@ -99,24 +101,9 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
         expanded=false
         choose=false
     }
-    val export=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) {uri->
-        if(uri!=null) runCatching {
-            requireNotNull(context.contentResolver.openOutputStream(uri,"wt")).use{ it.write(backup(rows,plans.getString("saved","[]")?:"[]").toByteArray()) }
-            notice("Копия создана|Backup saved|Көчүрмө сакталды")
-        }.onFailure { notice(error) }
-    }
-    val restore=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
-        if(uri!=null) runCatching {
-            val text=requireNotNull(context.contentResolver.openInputStream(uri)).bufferedReader().use {
-                val buf=CharArray(8192)
-                val out=StringBuilder()
-                while(true){val n=it.read(buf);if(n<0)break;out.append(buf,0,n);require(out.length<=8000000)}
-                out.toString()
-            }
-            val entries=decode(text)
-            importedPlans=mergedPlans(text,plans.getString("saved","[]")?:"[]")
-            pending=entries
-        }.onFailure { notice(error) }
+    val (export,restore)=BackupPanel(rows,plans.getString("saved","[]")?:"[]",::tr){entries,merged->
+        importedPlans=merged
+        pending=entries
     }
     fun replace(e:Entry){current=e;edited=true}
     val t=current.type
@@ -142,7 +129,7 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
     }
     val result=remember(current){evaluate(current)}
     val amount=result?.get(current.resultIndex)
-    val outcome=if(current.saleOnly)"К получению от продажи|Net sale proceeds|Сатуудан түшөт" else if(t==0)"Чистая прибыль|Net profit|Таза пайда" else spec.output
+    val outcome=if(current.kind==CalculatorKind.SCENARIOS)"Сначала рост, затем падение|Rise then fall|Өсүү, андан соң төмөндөө" else if(current.saleOnly)"К получению от продажи|Net sale proceeds|Сатуудан түшөт" else if(t==0)"Чистая прибыль|Net profit|Таза пайда" else spec.output
     val valid=amount!=null && current.currency.isNotEmpty()
     fun store(){
         if(valid && edited){
@@ -172,7 +159,7 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
         else -> fmt.format(n)
     }
     val cur=current.currency
-    val output=number(amount)+" "+spec.unit.ifEmpty{cur}
+    val output=number(if(current.isTarget)amount?.setScale(digits,java.math.RoundingMode.CEILING) else amount)+" "+spec.unit.ifEmpty{cur}
     val accent=if((amount?.signum()?:0)<0)c.error else c.primary
     var quick by remember{mutableStateOf(false)}
     val scroll=rememberScrollState()
@@ -198,6 +185,11 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
             Text(output,fontSize=34.sp,lineHeight=40.sp,fontWeight=androidx.compose.ui.text.font.FontWeight.Bold,color=accent,modifier=Modifier.clickable{
                 if(amount!=null)Toast.makeText(context,amount.stripTrailingZeros().toPlainString(),Toast.LENGTH_LONG).show()
             })
+            if(t==13 && result!=null){
+                val examples=current.scenarios()
+                Text(tr("Только рост|Rise only|Өсүү гана")+"   "+number(examples.up)+" "+cur,color=c.primary)
+                Text(tr("Только падение|Fall only|Төмөндөө гана")+"   "+number(examples.down)+" "+cur,color=c.error)
+            }
             if(!valid)Text(tr("Проверь значения|Check inputs|Маанилерди текшериңиз"),color=c.error)
             if(result!=null && t==0 && !current.saleOnly){
                 Text(number(result[5].movePointRight(2).divide(result[3],2,HALF_UP))+" %",color=accent)
@@ -251,7 +243,11 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
                     if(!current.saleOnly)Text(tr("Комиссия покупки|Buy fee|Алуу акысы")+"   "+number(result[0])+" "+cur)
                     Text(tr("Комиссия продажи|Sell fee|Сатуу акысы")+"   "+number(result[1])+" "+cur)
                     Text(tr("Комиссии брокера всего|Total broker fees|Жалпы комиссия")+"   "+number(result[0]+result[1])+" "+cur,color=c.primary)
-                    Text(tr("Налоги|Taxes|Салык")+"   "+number(result[8])+" "+cur)
+                    if(result[9].signum()>0){
+                        Text(tr("Дивиденды после налога отдельно|Net dividends, separate|Таза дивиденддер өзүнчө")+"   "+number(result[9]-result[12])+" "+cur)
+                        Text(tr("Налог на дивиденды|Dividend tax|Дивиденд салыгы")+"   "+number(result[12])+" "+cur)
+                    }
+                    Text(tr("Налоги всего|Total taxes|Жалпы салык")+"   "+number(result[8])+" "+cur)
                     if(current.saleOnly)Text(tr("Покупка неизвестна. Прибыль и налог на прибыль не рассчитаны.|No cost basis. Gain and gain tax unavailable.|Алуу баасы жок. Пайда жана пайда салыгы эсептелген жок."))
                 }
                 SelectLine(tr("Другие расходы и ордера|Other costs and orders|Башка чыгымдар")){expanded=!expanded}
@@ -273,12 +269,23 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
                     }
                 }
                 for(i in flowLabels.indices){
-                    if(current.saleOnly && i !in 3..4)continue
+                    if(current.saleOnly && i in listOf(2,5))continue
                     OutlinedTextField(current.flow[i],{value->
                         if(value.matches(Regex("[0-9]{0,30}([.,][0-9]{0,30})?")))replace(current.copy(flow=current.flow.toMutableList().also{it[i]=value}))
                     },Modifier.fillMaxWidth(),singleLine=true,label={Text(tr(flowLabels[i]))},placeholder={Text("0")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
                 }
-                if(!current.saleOnly)Text(tr("Укажи налог на прибыль суммой или процентом. База — положительная прибыль после комиссий и конвертации, до вывода. Дивиденды укажи за проданную часть.|Use either a fixed tax or a rate on positive gains after fees and FX, before withdrawal. Enter dividends for sold units.|Салыкты сумма же пайыз менен жазыңыз. Сатылган бөлүктүн дивиденддерин киргизиңиз."))
+                if(!current.saleOnly){
+                    Text(tr("Уменьшать базу налога на прибыль на выбранные расходы, если это допустимо. Сами расходы вычитаются только один раз.|Select legally deductible costs. Costs are charged once.|Уруксат берилген чыгымдарды гана тандаңыз."))
+                    Row(verticalAlignment=Alignment.CenterVertically){
+                        Checkbox(current.deductWithdrawal,{replace(current.copy(deductWithdrawal=it))})
+                        Text(tr("Вывод и прочие расходы|Withdrawal and other costs|Чыгаруу чыгымы"))
+                    }
+                    Row(verticalAlignment=Alignment.CenterVertically){
+                        Checkbox(current.deductSaleTax,{replace(current.copy(deductSaleTax=it))})
+                        Text(tr("Налоги с продажи|Sale taxes|Сатуу салыгы"))
+                    }
+                }
+                if(!current.saleOnly)Text(tr("Укажи налог на прибыль суммой или процентом. База — положительная прибыль после комиссий, конвертации и выбранных вычетов. Дивиденды укажи за проданную часть.|Use either a fixed tax or a rate on positive gains after fees, FX and selected deductions. Enter dividends for sold units.|Салыкты сумма же пайыз менен жазыңыз. Сатылган бөлүктүн дивиденддерин киргизиңиз."))
                 OutlinedTextField(current.soldQty,{value->
                     if(value.matches(Regex("[0-9]{0,30}([.,][0-9]{0,30})?")))replace(current.copy(soldQty=value))
                 },Modifier.fillMaxWidth(),label={Text(tr("Продано (пусто = всё)|Sold units (blank = all)|Сатылганы (бош = баары)"))})
@@ -346,7 +353,7 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
             }
             Row {
                 TextButton(onClick={open(initial(t))}){Text(tr("Пример|Example|Мисал"))}
-                TextButton(onClick={original=null;replace(current.copy(star=false,symbol="",buyN="1",sellN="1",saleTaxes=List(3){""},flow=List(6){""},buyParts="",sellParts="",buyUnits="",sellUnits="",soldQty="",bought="",sold="",tariff=Tariff(),fields=List(f.size){if(t==0 && it>=3)"0" else ""}))}){Text(tr("Очистить|Clear|Тазалоо"))}
+                TextButton(onClick={original=null;replace(current.copy(star=false,symbol="",deductWithdrawal=false,deductSaleTax=false,buyN="1",sellN="1",saleTaxes=List(3){""},flow=List(6){""},buyParts="",sellParts="",buyUnits="",sellUnits="",soldQty="",bought="",sold="",tariff=Tariff(),fields=List(f.size){if(t==0 && it>=3)"0" else ""}))}){Text(tr("Очистить|Clear|Тазалоо"))}
                 TextButton(enabled=valid,onClick={
                     val msg=tr(spec.name)+" "+current.symbol+"\n"+tr(outcome)+" "+output
                     val send=android.content.Intent(android.content.Intent.ACTION_SEND).apply{type="text/plain";putExtra(android.content.Intent.EXTRA_TEXT,msg)}
@@ -367,11 +374,19 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
                     add(tr("Ордера продажи|Sell orders|Сатуу") to orderValues(result[7],current.sellParts).joinToString("; "){it.toPlainString()})
                     saleTaxLabels.forEachIndexed{i,label->add(tr(label) to current.saleTaxes[i].ifEmpty{"0"})}
                     flowLabels.forEachIndexed{i,label->add(tr(label) to current.flow[i].ifEmpty{"0"})}
+                    add(tr("Налог на прибыль, расчёт|Calculated gain tax|Пайда салыгы") to result[13].toPlainString())
+                    add(tr("Налог на дивиденды|Dividend tax|Дивиденд салыгы") to result[12].toPlainString())
+                    add(tr("Налог с продажи|Sale tax|Сатуу салыгы") to result[14].toPlainString())
                     add(tr("Все налоги|Total taxes|Бардык салыктар") to result[8].toPlainString())
                     add(tr("Все расходы без налогов|Costs before taxes|Салыксыз чыгымдар") to result[2].toPlainString())
                     add(tr("К получению|Net proceeds|Ала турган сумма") to result[4].toPlainString())
                 }
                 if(t!=0)extraLabels(t).forEachIndexed{i,n->add(tr(n) to current.flow[i].ifBlank{"0"})}
+                if(current.kind==CalculatorKind.SCENARIOS){
+                    val scenarios=current.scenarios()
+                    add(tr("Только рост|Rise only|Өсүү гана") to number(scenarios.up))
+                    add(tr("Только падение|Fall only|Төмөндөө гана") to number(scenarios.down))
+                }
                 add(tr(outcome) to output)
             },::tr,if(t==0 && !current.saleOnly)result else emptyList())
           }else if(page==1 || page==2){
@@ -387,7 +402,7 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
                         Text(tr(tools[e.type].name)+" · "+e.symbol)
                         Text(DateFormat.getDateTimeInstance(3,3).format(Date(e.time))+" "+e.currency,fontSize=12.sp)
                         val total=remember(e){evaluate(e)?.get(e.resultIndex)}
-                        Text(number(total)+" "+(if(tools[e.type].unit.isEmpty())e.currency else tools[e.type].unit),color=c.primary)
+                        Text(number(if(e.isTarget)total?.setScale(digits,java.math.RoundingMode.CEILING) else total)+" "+(if(tools[e.type].unit.isEmpty())e.currency else tools[e.type].unit),color=c.primary)
                         Text(e.fields.take(3).joinToString(" / "),color=c.onSurfaceVariant)
                     }
                     TextButton(onClick={open(e);edited=true}){Text(tr("Копия|Copy|Көчүрүү"))}
@@ -413,9 +428,9 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
             Panel{
             Text(tr("Данные на устройстве|Local storage|Жергиликтүү маалымат"),fontSize=22.sp)
             Text(tr("После паузы расчёт сохраняется в историю. Лимит 500 записей. Перед удалением приложения сохрани копию. JSON не зашифрован.|History saves after a pause. Limit 500 records. Export before uninstalling. JSON is unencrypted.|Тарых тыныгуудан кийин сакталат. Чек 500 жазуу. Өчүрүүдөн мурун көчүрмө алыңыз. JSON шифрленбейт."))
-            Button(onClick={export.launch("Tabls.json")}){Text(tr("Сохранить JSON|Export JSON|JSON сактоо"))}
+            Button(onClick={export()}){Text(tr("Создать копию|Back up|Көчүрмө түзүү"))}
             CsvImport(::tr){importedPlans=null;pending=it}
-            OutlinedButton(onClick={restore.launch(arrayOf("*/*"))}){Text(tr("Восстановить|Restore|Калыбына келтирүү"))}
+            OutlinedButton(onClick={restore()}){Text(tr("Восстановить|Restore|Калыбына келтирүү"))}
             var wipe by remember{mutableStateOf(false)}
             TextButton(onClick={wipe=true}){Text(tr("Стереть все данные приложения|Erase all app data|Бардык маалыматты тазалоо"),color=c.error)}
             if(wipe)AlertDialog(onDismissRequest={wipe=false},title={Text(tr("Удалить историю, тарифы и настройки навсегда?|Permanently erase history, plans and settings?|Тарыхты, тарифтерди жана жөндөөлөрдү өчүрөсүзбү?"))},confirmButton={TextButton(onClick={context.getSystemService(android.app.ActivityManager::class.java).clearApplicationUserData()}){Text(tr("Удалить|Erase|Өчүрүү"))}},dismissButton={TextButton(onClick={wipe=false}){Text(tr("Отмена|Cancel|Жокко чыгаруу"))}})
@@ -431,14 +446,14 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
     if(quick)PickSheet(tr("Быстрое меню|Quick menu|Меню"),listOf(
         Pick(tr("Скрыть экран|Hide screen|Экранды жашыруу"),mark="◉"),
         Pick(tr("Открыть калькуляторы|All calculators|Калькуляторлор"),mark="±"),
-        Pick(tr("Сохранить копию JSON|Export JSON|JSON сактоо"),tr("Без шифрования|Unencrypted|Шифрленбейт"),"↓"),
+        Pick(tr("Создать копию|Back up|Көчүрмө түзүү"),tr("С паролем или JSON|Password or JSON|Сырсөз же JSON"),"↓"),
         Pick(tr("Настройки|Settings|Жөндөөлөр"),mark="⚙")
     ),-1,::tr,{quick=false}){i->
         store()
         when(i){
             0->privacy=true
             1->{page=0;choose=true}
-            2->export.launch("Tabls.json")
+            2->export()
             else->page=3
         }
     }

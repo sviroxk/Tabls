@@ -20,9 +20,10 @@ data class Tool(val name:String,val inputs:String,val defaults:String,val output
     val fields = inputs.split(';')
     val initial = defaults.split(' ')
 }
-private fun price(v:List<D>, goal:D):D {
-    val (qty,buy,fees,rate)=v
-    return (buy+fees+goal).over(one-rate.rate()).over(qty)
+private fun price(values:List<D>, goal:D):D {
+    val (quantity,purchase,costs,salePercent)=values
+    val noFee=OrderFee(zero,zero,zero,zero)
+    return TargetPrice(quantity,purchase,costs,goal,noFee,noFee.copy(percent=salePercent)).minimumPrice(90)
 }
 val tools = listOf(
     Tool("Продажа|Sale|Сатуу","Количество|Quantity|Саны;Покупка|Purchase|Сатып алуу;Продажа|Sale|Сатуу","5 10 20","Прибыль|Profit|Пайда"){it[2]-it[1]},
@@ -36,8 +37,8 @@ val tools = listOf(
     Tool("Усреднение|Average cost|Орточо баа","Количество 1|Quantity 1|Саны 1;Цена 1|Price 1|Баасы 1;Количество 2|Quantity 2|Саны 2;Цена 2|Price 2|Баасы 2;Все комиссии|Total fees|Комиссиялар","5 10 5 6 0","Средняя цена|Average price|Орточо баа"){
         (it[0]*it[1]+it[2]*it[3]+it[4]).over(it[0]+it[2])
     },
-    Tool("Безубыточность|Break-even|Чыгымсыз баа","Количество|Quantity|Саны;Сумма покупки|Purchase total|Сатып алуу суммасы;Все фикс. расходы|All fixed costs|Туруктуу чыгымдар;С продажи %|Sale fee %|Сатуудан %","5 10 2.4 0","Цена за единицу|Unit price|Бирдик баасы"){price(it,zero)},
-    Tool("Цель|Target profit|Максат","Количество|Quantity|Саны;Сумма покупки|Purchase total|Сатып алуу суммасы;Все фикс. расходы|All fixed costs|Туруктуу чыгымдар;С продажи %|Sale fee %|Сатуудан %;Цель прибыли|Profit goal|Пайда максаты","5 10 2.4 0 7.6","Цена за единицу|Unit price|Бирдик баасы"){price(it,it[4])},
+    Tool("Безубыточность|Break-even|Чыгымсыз баа","Количество|Quantity|Саны;Сумма покупки|Purchase total|Сатып алуу суммасы;Прочие расходы|Other costs|Башка чыгымдар;С продажи %|Sale fee %|Сатуудан %","5 10 2.4 0","Цена за единицу|Unit price|Бирдик баасы"){price(it,zero)},
+    Tool("Цель|Target profit|Максат","Количество|Quantity|Саны;Сумма покупки|Purchase total|Сатып алуу суммасы;Прочие расходы|Other costs|Башка чыгымдар;С продажи %|Sale fee %|Сатуудан %;Цель прибыли|Profit goal|Пайда максаты","5 10 2.4 0 7.6","Цена за единицу|Unit price|Бирдик баасы"){price(it,it[4])},
     Tool("Сложный процент|Compound interest|Татаал пайыз","Капитал|Capital|Капитал;Годовых %|Annual %|Жылдык %;Месяцев|Months|Айлар;Взнос в конце месяца|End of month deposit|Ай аягындагы салым","1000 12 12 10","Итог|Balance|Жыйынтык"){
         val factor=one+it[1].pct().over(D("12"))
         var sum=it[0]

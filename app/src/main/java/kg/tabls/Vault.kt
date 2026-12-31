@@ -15,8 +15,9 @@ import org.json.JSONObject
 data class Entry(val type:Int,val symbol:String,val currency:String,val fields:List<String>,
                  val each:Boolean=false,val star:Boolean=false,val time:Long=System.currentTimeMillis(),
                  val buyParts:String="",val sellParts:String="",val tariff:Tariff=Tariff(),
-                 val buyUnits:String="",val sellUnits:String="",val asset:Int=0,val bought:String="",val sold:String="",val soldQty:String="",val flow:List<String> = List(6){""},val saleEach:Boolean=each,val buyN:String="1",val sellN:String="1",val saleTaxes:List<String> = List(3){""}) {
-    fun json()=JSONObject().put("type",type).put("saleTaxes",JSONArray(saleTaxes)).put("saleEach",saleEach).put("buyN",buyN).put("sellN",sellN).put("flow",JSONArray(flow)).put("asset",asset).put("bought",bought).put("sold",sold).put("soldQty",soldQty).put("symbol",symbol).put("currency",currency)
+                 val buyUnits:String="",val sellUnits:String="",val asset:Int=0,val bought:String="",val sold:String="",val soldQty:String="",val flow:List<String> = List(6){""},val saleEach:Boolean=each,val buyN:String="1",val sellN:String="1",val saleTaxes:List<String> = List(3){""},
+                 val deductWithdrawal:Boolean=false,val deductSaleTax:Boolean=false) {
+    fun json()=JSONObject().put("type",type).put("deductWithdrawal",deductWithdrawal).put("deductSaleTax",deductSaleTax).put("saleTaxes",JSONArray(saleTaxes)).put("saleEach",saleEach).put("buyN",buyN).put("sellN",sellN).put("flow",JSONArray(flow)).put("asset",asset).put("bought",bought).put("sold",sold).put("soldQty",soldQty).put("symbol",symbol).put("currency",currency)
         .put("fields",JSONArray(fields)).put("each",each).put("star",star).put("time",time)
         .put("tariff",tariff.json()).put("buyUnits",buyUnits).put("sellUnits",sellUnits)
         .put("buyParts",buyParts).put("sellParts",sellParts)
@@ -38,7 +39,8 @@ fun decode(text:String):List<Entry> {
         Entry(t,symbol,cur,List(f.length()){ f.getString(it).also { v -> if(!(t==0 && it==1 && v.isBlank()))v.decimal() } },
             j.getBoolean("each"),j.getBoolean("star"),j.getLong("time"),
             j.optString("buyParts").also{require(it.matches(Regex("[0-9.,; ]{0,512}")))},
-            j.optString("sellParts").also{require(it.matches(Regex("[0-9.,; ]{0,512}")))},Tariff.from(j.optJSONObject("tariff")),j.optString("buyUnits").take(512),j.optString("sellUnits").take(512),j.optInt("asset",0).also{require(it in 0..6)},j.optString("bought").take(10),j.optString("sold").take(10),j.optString("soldQty").take(62),List(6){i->j.optJSONArray("flow")?.optString(i).orEmpty().also{if(it.isNotEmpty())it.decimal()}},j.optBoolean("saleEach",j.getBoolean("each")),j.optString("buyN","1").take(3),j.optString("sellN","1").take(3),List(3){i->j.optJSONArray("saleTaxes")?.optString(i).orEmpty().also{if(it.isNotEmpty())it.decimal()}})
+            j.optString("sellParts").also{require(it.matches(Regex("[0-9.,; ]{0,512}")))},Tariff.from(j.optJSONObject("tariff")),j.optString("buyUnits").take(512),j.optString("sellUnits").take(512),j.optInt("asset",0).also{require(it in 0..6)},j.optString("bought").take(10),j.optString("sold").take(10),j.optString("soldQty").take(62),List(6){i->j.optJSONArray("flow")?.optString(i).orEmpty().also{if(it.isNotEmpty())it.decimal()}},j.optBoolean("saleEach",j.getBoolean("each")),j.optString("buyN","1").take(3),j.optString("sellN","1").take(3),List(3){i->j.optJSONArray("saleTaxes")?.optString(i).orEmpty().also{if(it.isNotEmpty())it.decimal()}},
+            j.optBoolean("deductWithdrawal",false),j.optBoolean("deductSaleTax",false))
     }
 }
 

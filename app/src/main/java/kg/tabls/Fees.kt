@@ -46,7 +46,7 @@ fun extraLabels(t:Int):List<String>{
     return when(t){
         2->listOf("Сбор за выплату|Fee per payment|Төлөм акысы")
         3->listOf(order,unit,"Комиссия покупки, %|Buy fee, %|Алуу акысы, %")
-        4,5->listOf(order,unit,"Комиссия покупки, %|Buy fee, %|Алуу акысы, %")
+        4,5->listOf("Фикс. за каждый ордер|Flat per order|Ар бир ордер","За акцию при покупке|Buy per share|Алууда даанага","Комиссия покупки, %|Buy fee, %|Алуу акысы, %","Минимум покупки|Buy minimum|Алуу минимуму","Минимум продажи|Sell minimum|Сатуу минимуму","За акцию при продаже|Sell per share|Сатууда даанага")
         6->listOf("Сбор за взнос|Deposit fee|Салым акысы")
         7->listOf("Сбор за реинвестирование|Fee per reinvestment|Кайра салуу акысы")
         8->listOf("Фикс. в целевой валюте|Flat in target currency|Максаттуу валютада акы")
@@ -64,6 +64,13 @@ fun ExtraFees(e:Entry,tr:(String)->String,change:(Entry)->Unit){
     Panel{
         Text(tr("Дополнительные комиссии|Additional fees|Кошумча комиссиялар"),style=MaterialTheme.typography.titleMedium)
         if(e.type in 3..5)Text(tr("Две операции. Не дублируй сборы в фиксированных расходах.|Two trades. Exclude these fees from fixed costs.|Эки бүтүм. Чыгымдарды кайталабаңыз."))
+        if(e.isTarget){
+            Text(tr("Один ордер на каждой стороне. Если комиссия покупки уже в расходах, оставь её поля нулевыми. Пустая ставка за акцию при продаже равна ставке покупки.|One order each way. Do not enter the purchase fee twice. Blank sale unit fee uses buy rate.|Ар тарапта бир ордер. Акыны эки жолу жазбаңыз."))
+            TextButton(onClick={
+                change(e.investorExample())
+            }){Text(tr("Инвестор · заменить расходы и ставки|Investor · replace costs and fees|Инвестор · чыгымдарды алмаштыруу"))}
+            Text(tr("Цена округляется вверх. Пример для акций США без сторонних сборов.|Price rounds up. US stock example, excludes third-party fees.|Баа өйдө тегеректелет. АКШ акцияларынын мисалы."))
+        }
         labels.forEachIndexed{i,label->
             OutlinedTextField(e.flow[i],{s->if(s.matches(Regex("[0-9]{0,30}([.,][0-9]{0,30})?")))change(e.copy(flow=e.flow.toMutableList().also{it[i]=s}))},Modifier.fillMaxWidth(),singleLine=true,label={Text(tr(label))},placeholder={Text("0")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
         }
@@ -74,25 +81,26 @@ fun toolResult(e:Entry,v:List<D>):D{
     val a=x[0];val b=x[1];val rate=x[2].movePointLeft(2)
     val base=tools[e.type].compute(v)
     val data=v.toMutableList()
-    when(e.type){
-        2->return base-a*v[2]
-        3->data[4]+=a*D("2")+b*(v[0]+v[2])+rate*(v[0]*v[1]+v[2]*v[3])
-        4,5->data[2]+=D("2")*(a+b*v[0])+rate*v[1]
-        6->if(v[3].signum()>0){require(v[3]>=a);data[3]-=a}
-        7->{
+    when(e.kind){
+        CalculatorKind.DIVIDENDS->return base-a*v[2]
+        CalculatorKind.AVERAGE->data[4]+=a*D("2")+b*(v[0]+v[2])+rate*(v[0]*v[1]+v[2]*v[3])
+        CalculatorKind.BREAK_EVEN,CalculatorKind.TARGET->return e.targetPrice().minimumPrice(90)
+        CalculatorKind.COMPOUND->if(v[3].signum()>0){require(v[3]>=a);data[3]-=a}
+        CalculatorKind.REINVEST->{
             val r=v[1].movePointLeft(2)*(D.ONE-v[3].movePointLeft(2))*v[4].movePointLeft(2)
             var balance=v[0]
             repeat(v[2].intValueExact()){balance+=(balance.multiply(r,mc)-a).max(D.ZERO)}
             return balance
         }
-        8->return base-a
-        9->return base+a-b
-        10->{if(a>=v[0])return D.ZERO;data[0]-=a}
-        12,13->{
-            val sale=if(e.type==12)v[0]*(D.ONE-v[1].movePointLeft(2)) else v[0]*(D.ONE+v[1].movePointLeft(2))*(D.ONE-v[2].movePointLeft(2))
+        CalculatorKind.FX->return base-a
+        CalculatorKind.BROKERS->return base+a-b
+        CalculatorKind.BUYING_POWER->{if(a>=v[0])return D.ZERO;data[0]-=a}
+        CalculatorKind.SCENARIOS->return e.scenarios().sequential
+        CalculatorKind.RISK->{
+            val sale=v[0]*(D.ONE-v[1].movePointLeft(2))
             data[data.lastIndex]+=a+v[0]*b.movePointLeft(2)+sale*rate
         }
-        15->data[2]+=a
+        CalculatorKind.BOND->data[2]+=a
         else->return base
     }
     return tools[e.type].compute(data)
