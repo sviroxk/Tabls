@@ -184,7 +184,7 @@ fun Events(tr:(String)->String){
     }
     Row(verticalAlignment=Alignment.CenterVertically){
         TextButton(onClick={above=!above}){Text(if(above)"≥" else "≤")}
-        OutlinedTextField(limit,{limit=it},label={Text(tr("Порог|Target|Чек"))},singleLine=true)
+        NumberInput(limit,tr("Порог|Target|Чек"),"alert",cur,tr,Modifier.weight(1f)){limit=it}
     }
     if(needsKey){
         OutlinedTextField(key,{key=it.trim().take(256)},singleLine=true,label={Text("API · $source")},visualTransformation=androidx.compose.ui.text.input.PasswordVisualTransformation())

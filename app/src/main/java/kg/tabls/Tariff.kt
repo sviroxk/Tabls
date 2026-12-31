@@ -101,8 +101,14 @@ fun TariffPanel(e:Entry,tr:(String)->String,update:(Entry)->Unit){
         }
     }
     @Composable fun input(label:String,s:String,action:(String)->Unit){
-        OutlinedTextField(s,{if(it.matches(Regex("[0-9]{0,30}([.,][0-9]{0,30})?"))) action(it)},Modifier.fillMaxWidth(),
-            singleLine=true,label={Text(tr(label))},keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Decimal))
+        val kind=when{
+            label.startsWith("Максимум")->"cap"
+            label.contains('%')->"rate"
+            label.startsWith("Минимум")->"min"
+            label.startsWith("За единицу")->"unit"
+            else->"flat"
+        }
+        NumberInput(s,tr(label),kind,e.currency,tr,change=action)
     }
     option("Минимум включает плату за акции|Minimum includes per-share fee|Минимумга акция акысы кирет",plan.base=="total"){change(plan.copy(base=if(it)"total" else "percent"))}
     option("Округлять доли вверх для комиссии|Round up billable shares|Үлүштөрдү өйдө тегеректөө",plan.fraction){change(plan.copy(fraction=it))}

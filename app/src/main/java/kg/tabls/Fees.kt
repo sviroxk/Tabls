@@ -1,5 +1,6 @@
 package kg.tabls
 import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.Modifier
@@ -18,13 +19,14 @@ fun orderSummary(e:Entry)=(if(e.saleOnly)"—" else e.orderCount(false).toString
 @Composable
 fun OrderCounts(e:Entry,tr:(String)->String,change:(Entry)->Unit){
     Text(tr("Равные ордера · количество|Equal orders · count|Бирдей ордерлер · саны"),style=MaterialTheme.typography.bodyMedium)
-    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+    Column(Modifier.fillMaxWidth()){
         for(sale in listOf(false,true)){
             if(e.saleOnly && !sale)continue
             val manual=(if(sale)e.sellParts else e.buyParts).isNotBlank()
-            OutlinedTextField(if(manual)e.orderCount(sale).toString() else if(sale)e.sellN else e.buyN,{s->
-                if(s.matches(Regex("[0-9]{0,3}")))change(if(sale)e.copy(sellN=s) else e.copy(buyN=s))
-            },Modifier.weight(1f),readOnly=manual,label={Text(tr(if(sale)"Продажа|Sale|Сатуу" else "Покупка|Buy|Алуу"))},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number))
+            NumberInput(if(manual)e.orderCount(sale).toString() else if(sale)e.sellN else e.buyN,
+                tr(if(sale)"Ордеров продажи|Sell orders|Сатуу ордерлери" else "Ордеров покупки|Buy orders|Алуу ордерлери"),"orders","",tr,locked=manual){s->
+                change(if(sale)e.copy(sellN=s) else e.copy(buyN=s))
+            }
         }
     }
 }
@@ -36,7 +38,7 @@ fun SaleTaxes(e:Entry,tr:(String)->String,change:(Entry)->Unit){
     if(show){
         Text(tr("Укажи только применимые сборы. Они складываются с налогом суммой. Один сбор вводи один раз.|Enter only applicable charges. Added to fixed tax. Do not duplicate.|Тиешелүү төлөмдөрдү бир гана жолу жазыңыз."))
         saleTaxLabels.forEachIndexed{i,name->
-            OutlinedTextField(e.saleTaxes[i],{s->if(s.matches(Regex("[0-9]{0,30}([.,][0-9]{0,30})?")))change(e.copy(saleTaxes=e.saleTaxes.toMutableList().also{it[i]=s}))},Modifier.fillMaxWidth(),singleLine=true,label={Text(tr(name))},placeholder={Text("0")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
+            NumberInput(e.saleTaxes[i],tr(name),listOf("rate","flat","unit")[i],e.currency,tr){s->change(e.copy(saleTaxes=e.saleTaxes.toMutableList().also{it[i]=s}))}
         }
     }
 }
@@ -80,7 +82,14 @@ fun ExtraFees(e:Entry,tr:(String)->String,change:(Entry)->Unit){
         }
         labels.forEachIndexed{i,label->
             if(e.isTarget && e.buyFeeIncluded && i in 2..3)return@forEachIndexed
-            OutlinedTextField(e.flow[i],{s->if(s.matches(Regex("[0-9]{0,30}([.,][0-9]{0,30})?")))change(e.copy(flow=e.flow.toMutableList().also{it[i]=s}))},Modifier.fillMaxWidth(),singleLine=true,label={Text(tr(label))},placeholder={Text("0")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
+            val kind=when{
+                label.contains('%')->"rate"
+                label.startsWith("Минимум")->"min"
+                label.contains("за акцию",true)->"unit"
+                label.contains("ордер")->"flat"
+                else->"amount"
+            }
+            NumberInput(e.flow[i],tr(label),kind,e.currency,tr){s->change(e.copy(flow=e.flow.toMutableList().also{it[i]=s}))}
         }
     }
 }

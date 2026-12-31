@@ -121,7 +121,7 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
     fun fieldLabel(i:Int)=if(t!=0)tr(spec.fields[i]) else tr(listOf("Количество|Quantity|Саны",
                             if(current.each)"Цена покупки|Buy price|Алуу баасы" else "Сумма покупки|Buy total|Сатып алуу суммасы",
                             if(current.saleEach)"Цена продажи|Sell price|Сатуу баасы" else "Сумма продажи|Sale total|Сатуу суммасы",
-                            "Комиссия %|Fee %|Комиссия %","Мин. за ордер|Minimum|Минимум","За единицу|Per unit|Бир даанага","Фикс. за ордер|Flat fee|Ордер үчүн","Налог суммой|Total tax|Жалпы салык")[i])
+                            "Комиссия %|Fee %|Комиссия %","Минимум за ордер|Minimum|Минимум","За единицу|Per unit|Бир даанага","Доплата за ордер|Flat fee|Ордер үчүн","Налог суммой|Total tax|Жалпы салык")[i])
     fun evaluate(current:Entry):List<BigDecimal>?{
         val t=current.type
         val spec=tools[t]
@@ -269,18 +269,16 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
                             SelectLine(tr("Налоги|Taxes|Салыктар")+"  "+result?.let{number(it[8])+" "+cur}.orEmpty(),opened=taxOpen){taxOpen=!taxOpen}
                             if(!taxOpen)continue
                         }
-                        val label=fieldLabel(i)
-                        Row(Modifier.heightIn(min=62.dp),verticalAlignment=Alignment.CenterVertically){
-                            Text(label,Modifier.weight(1.35f))
-                            var focused by remember{mutableStateOf(false)}
-                            BasicTextField(if(focused)f[i] else compactAmount(f[i]),{next->
-                                if(next.matches(Regex("[0-9]{0,30}([.,][0-9]{0,30})?")))
-                                    replace(current.copy(fields=f.toMutableList().also{it[i]=next}))
-                            },Modifier.weight(1f).onFocusChanged{focused=it.isFocused}.semantics{contentDescription=label}.padding(vertical=14.dp),
-                                textStyle=MaterialTheme.typography.bodyLarge.copy(color=c.onSurface,textAlign=TextAlign.End),
-                                singleLine=true,cursorBrush=SolidColor(c.primary),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
+                        val kind=fieldKind(t,i)
+                        val unit=when(kind){
+                            "qty"->current.symbol
+                            "from"->current.symbol
+                            "fx"->cur+"/"+current.symbol
+                            else->cur
                         }
-                        HorizontalDivider(color=c.onSurface.copy(alpha=0.1f))
+                        NumberInput(f[i],fieldLabel(i),kind,unit,::tr){next->
+                            replace(current.copy(fields=f.toMutableList().also{it[i]=next}))
+                        }
                     }
                 }
             }
@@ -309,9 +307,9 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
                 }
                 for(i in flowLabels.indices){
                     if(current.saleOnly && i in listOf(2,5))continue
-                    OutlinedTextField(current.flow[i],{value->
-                        if(value.matches(Regex("[0-9]{0,30}([.,][0-9]{0,30})?")))replace(current.copy(flow=current.flow.toMutableList().also{it[i]=value}))
-                    },Modifier.fillMaxWidth(),singleLine=true,label={Text(tr(flowLabels[i]))},placeholder={Text("0")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
+                    NumberInput(current.flow[i],tr(flowLabels[i]),if(i==0 || i==4)"amount" else "percent",cur,::tr){value->
+                        replace(current.copy(flow=current.flow.toMutableList().also{it[i]=value}))
+                    }
                 }
                 if(!current.saleOnly){
                     Text(tr("Уменьшать базу налога на прибыль на выбранные расходы, если это допустимо. Сами расходы вычитаются только один раз.|Select legally deductible costs. Costs are charged once.|Уруксат берилген чыгымдарды гана тандаңыз."))
@@ -328,9 +326,7 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
                 }
                 SelectLine(tr("Частичная продажа и даты|Partial sale and dates|Жарым-жартылай сатуу жана күндөр"),opened=more==2){more=if(more==2)0 else 2}
                 if(more==2){
-                OutlinedTextField(current.soldQty,{value->
-                    if(value.matches(Regex("[0-9]{0,30}([.,][0-9]{0,30})?")))replace(current.copy(soldQty=value))
-                },Modifier.fillMaxWidth(),label={Text(tr("Продано (пусто = всё)|Sold units (blank = all)|Сатылганы (бош = баары)"))})
+                NumberInput(current.soldQty,tr("Продано (пусто = всё)|Sold units (blank = all)|Сатылганы (бош = баары)"),"sold",current.symbol,::tr){replace(current.copy(soldQty=it))}
                 if(current.soldQty.isNotBlank())Text(tr("Себестоимость и комиссия покупки распределены пропорционально.|Purchase cost and fee prorated.|Чыгым жана комиссия үлүшкө жараша бөлүнөт."))
                 Row{
                     for(side in 0..1)TextButton(modifier=Modifier.weight(1f),onClick={
@@ -349,14 +345,13 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
                 for(side in 0..1){
                     if(side==0 && current.saleOnly)continue
                     val parts=if(side==0)current.buyParts else current.sellParts
-                    OutlinedTextField(parts,{p->
-                        if(p.matches(Regex("[0-9.,; ]{0,512}")))
-                            replace(if(side==0)current.copy(buyParts=p) else current.copy(sellParts=p))
-                    },Modifier.fillMaxWidth(),label={Text(tr(if(side==0)"Покупка|Buy|Сатып алуу" else "Продажа|Sell|Сатуу"))})
+                    NumberInput(parts,tr(if(side==0)"Покупка|Buy|Сатып алуу" else "Продажа|Sell|Сатуу"),"parts",cur,::tr){p->
+                        replace(if(side==0)current.copy(buyParts=p) else current.copy(sellParts=p))
+                    }
                     if(parts.isNotBlank() && current.tariff!=Tariff()){
-                        OutlinedTextField(if(side==0)current.buyUnits else current.sellUnits,{s->
-                            if(s.matches(Regex("[0-9.,; ]{0,512}")))replace(if(side==0)current.copy(buyUnits=s) else current.copy(sellUnits=s))
-                        },Modifier.fillMaxWidth(),label={Text(tr("Количество по ордерам кроме последнего|Quantities except last|Акыркысынан башка сандар"))})
+                        NumberInput(if(side==0)current.buyUnits else current.sellUnits,tr("Количество по ордерам|Units per order|Ордерлердин саны"),"units","",::tr){s->
+                            replace(if(side==0)current.copy(buyUnits=s) else current.copy(sellUnits=s))
+                        }
                     }
                     if(result!=null){
                         val orders=orderValues(if(side==0)f[1].decimal()*(if(current.each)f[0].decimal() else BigDecimal.ONE) else result[7],parts)

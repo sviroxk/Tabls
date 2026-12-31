@@ -317,7 +317,7 @@ private fun LiveThreshold(e:Entry,q:Quote,tr:(String)->String,visible:Boolean){
     SelectLine(tr(names[kind])){pick=true}
     if(pick)PickSheet(tr("Условие|Condition|Шарт"),names.map{Pick(tr(it))},kind,tr,{pick=false}){kind=it;armed=false;target=""}
     Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
-        if(kind!=2)OutlinedTextField(target,{target=it.take(62);armed=false},Modifier.weight(1f),singleLine=true,label={Text(if(kind==4)"%" else e.currency)})
+        if(kind!=2)NumberInput(target,tr(names[kind]),"alert",if(kind==4)"%" else e.currency,tr,Modifier.weight(1f)){target=it;armed=false}
         else Text(tr("Без убытка|Break-even|Чыгымсыз"),Modifier.weight(1f))
         Switch(checked=armed,onCheckedChange={armed=it},enabled=value!=null && goal!=null)
     }
