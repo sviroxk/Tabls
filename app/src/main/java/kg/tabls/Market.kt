@@ -233,10 +233,10 @@ fun Market(e:Entry,online:Boolean,tr:(String)->String,applyPrice:(String)->Unit)
             val note=when{
                 stale->tr("Сохранено|Cached|Сакталган")
                 q.source in listOf("Frankfurter","НБКР")->tr("Справочно|Reference|Маалымат")
-                else->tr("Котировка|Quote|Баа")
+                else->q.source
             }
             SelectLine(summary,label+" · "+note,open){open=!open}
-            Text(q.source+" · "+q.stamp,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            if(open)Text(q.source+" · "+q.stamp,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         }
         else if(status.isNotEmpty())Text(summary,style=MaterialTheme.typography.bodySmall)
     }

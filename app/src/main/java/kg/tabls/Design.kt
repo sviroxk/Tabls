@@ -43,10 +43,10 @@ fun Arrow(){
 @Composable
 fun SelectLine(name:String,detail:String="",opened:Boolean?=null,click:()->Unit){
     val c=MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().background(c.primary.copy(alpha=.09f),mid).clickable(onClick=click).heightIn(min=58.dp).padding(horizontal=16.dp,vertical=9.dp),verticalAlignment=Alignment.CenterVertically){
+    Row(Modifier.fillMaxWidth().background(c.primary.copy(alpha=.09f),mid).clickable(onClick=click).heightIn(min=52.dp).padding(horizontal=10.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically){
         Column(Modifier.weight(1f)){
             if(detail.isNotEmpty())Text(detail,color=c.onSurfaceVariant,fontSize=13.sp)
-            Text(name,fontSize=18.sp,fontWeight=FontWeight.SemiBold)
+            Text(name,fontSize=16.sp,fontWeight=FontWeight.SemiBold)
         }
         Box(Modifier.graphicsLayer{rotationZ=when(opened){true->180f;false->0f;null->-90f}}){Arrow()}
     }

@@ -20,7 +20,7 @@ fun DealField(e:Entry,i:Int,tr:(String)->String,change:(Entry)->Unit,invalid:()-
         1->"2. Покупка|2. Purchase|2. Сатып алуу"
         else->"3. Продажа|3. Sale|3. Сатуу"
     })
-    Column(Modifier.fillMaxWidth().padding(vertical=6.dp)){
+    Column(Modifier.fillMaxWidth().padding(vertical=3.dp)){
         if(i!=0)Row(verticalAlignment=Alignment.CenterVertically){
             Text(title,Modifier.weight(1f),style=MaterialTheme.typography.titleSmall)
             for(unit in listOf(false,true)){

@@ -182,7 +182,7 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
             TextButton(onClick={lang=(lang+1)%3;prefs.edit().putInt("lang",lang).apply()}){Text(listOf("RU","EN","KY")[lang])}
             TextButton(onClick=theme){Text("◐",fontSize=24.sp)}
         }
-        if(!privacy && page==0 && scroll.value>600){
+        if(!privacy && page==0 && scroll.value>with(androidx.compose.ui.platform.LocalDensity.current){186.dp.roundToPx()}){
             Surface(onClick={jump.launch{scroll.animateScrollTo(0)}},color=c.surface,modifier=Modifier.fillMaxWidth()){
                 Row(Modifier.padding(horizontal=18.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically){
                     Text(tr(outcome),Modifier.weight(1f),style=MaterialTheme.typography.labelLarge)
@@ -195,17 +195,31 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
         if(privacy){
             Box(Modifier.weight(1f).fillMaxWidth(),contentAlignment=Alignment.Center){Text("•••")}
         }else Column(Modifier.weight(1f).verticalScroll(scroll).padding(horizontal=18.dp,vertical=10.dp),
-            verticalArrangement=Arrangement.spacedBy(12.dp)){
+            verticalArrangement=Arrangement.spacedBy(if(page==0 && t==0)7.dp else 12.dp)){
           if(page==0){
-            SelectLine(tr(spec.name),tr("Калькулятор|Calculator|Калькулятор")){choose=true}
-            Panel{
+            var instrumentOpen by remember(t){mutableStateOf(t==8)}
+            val pair=listOf(current.symbol,cur).filter{it.isNotBlank()}.joinToString(" · ").ifBlank{tr("Выбрать|Select|Тандоо")}
+            if(t==0){
+                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    Box(Modifier.weight(1f)){SelectLine(tr(spec.name),tr("Калькулятор|Calculator|Калькулятор")){choose=true}}
+                    Box(Modifier.weight(1.25f)){SelectLine(pair,tr("Актив и валюта|Asset and currency|Актив жана валюта"),instrumentOpen){instrumentOpen=!instrumentOpen}}
+                }
+            }else SelectLine(tr(spec.name),tr("Калькулятор|Calculator|Калькулятор")){choose=true}
+            Surface(shape=MaterialTheme.shapes.large,color=c.surface){
+            Column(Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=9.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
             Row(verticalAlignment=Alignment.CenterVertically){
                 Text(tr(outcome),Modifier.weight(1f),color=c.onSurfaceVariant)
                 Text(tr("Авторасчёт|Auto calculation|Автоэсеп"),style=MaterialTheme.typography.labelMedium,color=c.primary)
             }
-            Text(output,fontSize=34.sp,lineHeight=40.sp,fontWeight=androidx.compose.ui.text.font.FontWeight.Bold,color=accent,modifier=Modifier.clickable{
+            Row(verticalAlignment=Alignment.CenterVertically){
+            Text(output,fontSize=28.sp,lineHeight=34.sp,fontWeight=androidx.compose.ui.text.font.FontWeight.Bold,color=accent,modifier=Modifier.weight(1f).clickable{
                 if(amount!=null)Toast.makeText(context,amount.stripTrailingZeros().toPlainString(),Toast.LENGTH_LONG).show()
             })
+            if(result!=null && t==0 && !current.saleOnly){
+                Text(number(result[5].movePointRight(2).divide(result[3],2,HALF_UP))+" %",color=accent)
+            }
+
+            }
             if(current.isTarget && amount!=null){
                 val target=current.targetPrice()
                 val rounded=target.minimumPrice(digits)
@@ -224,20 +238,16 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
                 cur.isBlank()->"Выбери валюту|Select a currency|Валютаны тандаңыз"
                 else->"Проверь значения и расходы|Check values and costs|Маанилерди жана чыгымдарды текшериңиз"
             }),color=c.error)
-            if(result!=null && t==0 && !current.saleOnly){
-                Text(number(result[5].movePointRight(2).divide(result[3],2,HALF_UP))+" %",color=accent)
-            }
-            }
-            var instrumentOpen by remember(t){mutableStateOf(t==8)}
+            }}
             var taxOpen by remember(t){mutableStateOf(false)}
             var feesOpen by remember(t){mutableStateOf(false)}
             var details by remember(t){mutableStateOf(false)}
-            SelectLine(listOf(current.symbol,cur).filter{it.isNotBlank()}.joinToString("  ·  ").ifBlank{tr("Выбрать|Select|Тандоо")},
+            if(t!=0)SelectLine(pair,
                 tr(if(t==8)"Валютная пара|Currency pair|Валюта жуптары" else "Актив и валюта|Asset and currency|Актив жана валюта"),instrumentOpen){instrumentOpen=!instrumentOpen}
             if(instrumentOpen)Panel{Instruments(current,directory,lang,::tr,::replace)}
             if(original!=null && instrumentOpen)TextButton(onClick={original=null;current=current.copy(star=false);edited=true}){Text(tr("Редактирование · создать копию|Editing · make a copy|Түзөтүү · көчүрүү"))}
             if(t==0 || t==8)key(revision){Market(current,online,::tr){value->replace(current.copy(fields=f.toMutableList().also{it[if(t==0)2 else 1]=value}))}}
-            if(t==0)Text(tr("Покупку можно пропустить — тогда увидишь, сколько получишь от продажи.|Skip purchase to see proceeds only.|Сатып алууну өткөрүп жиберсеңиз, сатуудан түшкөн акчаны көрөсүз."),style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant)
+            if(t==0 && current.saleOnly)Text(tr("Покупку можно пропустить — тогда увидишь, сколько получишь от продажи.|Skip purchase to see proceeds only.|Сатып алууну өткөрүп жиберсеңиз, сатуудан түшкөн акчаны көрөсүз."),style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant)
             Surface(shape=MaterialTheme.shapes.large){
                 Column(Modifier.padding(horizontal=14.dp)){
                     for(i in f.indices){
