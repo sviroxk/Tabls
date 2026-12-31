@@ -15,8 +15,8 @@ android {
         applicationId = "kg.tabls"
         minSdk = 26
         targetSdk = 35
-        versionCode = 11
-        versionName = "1.4.1"
+        versionCode = 12
+        versionName = "1.4.2"
     }
     val releaseKey = System.getenv("TABLS_STORE")
     if (!releaseKey.isNullOrBlank()) {

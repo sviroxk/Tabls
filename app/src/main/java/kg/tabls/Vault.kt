@@ -17,9 +17,9 @@ data class Entry(val type:Int,val symbol:String,val currency:String,val fields:L
                  val buyParts:String="",val sellParts:String="",val tariff:Tariff=Tariff(),
                  val buyUnits:String="",val sellUnits:String="",val asset:Int=0,val bought:String="",val sold:String="",val soldQty:String="",val flow:List<String> = List(6){""},val saleEach:Boolean=each,val buyN:String="1",val sellN:String="1",val saleTaxes:List<String> = List(3){""},
                  val deductWithdrawal:Boolean=false,val deductSaleTax:Boolean=false,
-                 val buyFeeIncluded:Boolean=false,val buyCredit:String="0",val sellCredit:String="0") {
+                 val buyFeeIncluded:Boolean=false,val buyCredit:String="0",val sellCredit:String="0",val buyTotal:String="",val sellTotal:String="") {
     fun json()=JSONObject().put("type",type).put("deductWithdrawal",deductWithdrawal).put("deductSaleTax",deductSaleTax).put("saleTaxes",JSONArray(saleTaxes)).put("saleEach",saleEach).put("buyN",buyN).put("sellN",sellN).put("flow",JSONArray(flow)).put("asset",asset).put("bought",bought).put("sold",sold).put("soldQty",soldQty).put("symbol",symbol).put("currency",currency)
-        .put("buyFeeIncluded",buyFeeIncluded).put("buyCredit",buyCredit).put("sellCredit",sellCredit)
+        .put("buyFeeIncluded",buyFeeIncluded).put("buyCredit",buyCredit).put("sellCredit",sellCredit).put("buyTotal",buyTotal).put("sellTotal",sellTotal)
         .put("fields",JSONArray(fields)).put("each",each).put("star",star).put("time",time)
         .put("tariff",tariff.json()).put("buyUnits",buyUnits).put("sellUnits",sellUnits)
         .put("buyParts",buyParts).put("sellParts",sellParts)
@@ -43,7 +43,9 @@ fun decode(text:String):List<Entry> {
             j.optString("sellParts").also{require(it.matches(Regex("[0-9.,; ]{0,512}")))},Tariff.from(j.optJSONObject("tariff")),j.optString("buyUnits").take(512),j.optString("sellUnits").take(512),j.optInt("asset",0).also{require(it in 0..6)},j.optString("bought").take(10),j.optString("sold").take(10),j.optString("soldQty").take(62),List(6){i->j.optJSONArray("flow")?.optString(i).orEmpty().also{if(it.isNotEmpty())it.decimal()}},j.optBoolean("saleEach",j.getBoolean("each")),j.optString("buyN","1").take(3),j.optString("sellN","1").take(3),List(3){i->j.optJSONArray("saleTaxes")?.optString(i).orEmpty().also{if(it.isNotEmpty())it.decimal()}},
             j.optBoolean("deductWithdrawal",false),j.optBoolean("deductSaleTax",false),
             j.optBoolean("buyFeeIncluded",false),j.optString("buyCredit","0").also{it.decimal()},
-            j.optString("sellCredit","0").also{it.decimal()})
+            j.optString("sellCredit","0").also{it.decimal()},
+            j.optString("buyTotal").also{if(it.isNotBlank())it.decimal()},
+            j.optString("sellTotal").also{if(it.isNotBlank())it.decimal()})
     }
 }
 

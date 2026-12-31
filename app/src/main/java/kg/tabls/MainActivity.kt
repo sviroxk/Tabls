@@ -18,6 +18,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -128,7 +129,7 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
             val numbers=f.mapIndexed{i,x->if(current.saleOnly && i==1)BigDecimal.ZERO else x.decimal()}
             if(t!=0) listOf(toolResult(current,numbers)) else {
                 val args=numbers.map {it.toPlainString()}.toTypedArray()
-                for(i in 1..2)if(if(i==1)current.each else current.saleEach)args[i]=((if(i==2 && current.soldQty.isNotEmpty()) current.soldQty.decimal() else numbers[0])*numbers[i]).stripTrailingZeros().toPlainString()
+                for(i in 1..2)if(if(i==1)current.each else current.saleEach)args[i]=(if(i==1 && current.saleOnly)BigDecimal.ZERO else current.gross(i)).stripTrailingZeros().toPlainString()
                 val base=if(current.saleOnly)List(8){if(it==7)args[2].toBigDecimal() else BigDecimal.ZERO} else requireNotNull(calculate(args)).split(';').take(8).map {it.toBigDecimal()}
                 tradeResult(current,base,numbers)
             }
@@ -221,13 +222,7 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
                             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
                                 for(mode in listOf(false,true))FilterChip(selected=unit==mode,onClick={
                                     if(unit!=mode)runCatching{
-                                        val data=f.toMutableList()
-                                        if(f[i].isNotBlank()){
-                                            val q=if(i==2 && current.soldQty.isNotEmpty())current.soldQty.decimal() else f[0].decimal()
-                                            require(q.signum()>0)
-                                            data[i]=(if(mode)f[i].decimal().divide(q,30,HALF_UP) else f[i].decimal()*q).stripTrailingZeros().toPlainString().also{it.decimal()}
-                                        }
-                                        replace(if(i==1)current.copy(each=mode,fields=data) else current.copy(saleEach=mode,fields=data))
+                                        replace(current.changePriceMode(i,mode))
                                     }.onFailure{notice("Проверь количество|Check quantity|Санын текшериңиз")}
                                 },label={Text(tr(if(mode)"За 1 шт.|Per unit|Бир даана" else "Сумма|Total|Сумма"))})
                             }
@@ -240,10 +235,11 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
                         val label=fieldLabel(i)
                         Row(Modifier.heightIn(min=62.dp),verticalAlignment=Alignment.CenterVertically){
                             Text(label,Modifier.weight(1.35f))
-                            BasicTextField(f[i],{next->
+                            var focused by remember{mutableStateOf(false)}
+                            BasicTextField(if(focused)f[i] else compactAmount(f[i]),{next->
                                 if(next.matches(Regex("[0-9]{0,30}([.,][0-9]{0,30})?")))
                                     replace(current.copy(fields=f.toMutableList().also{it[i]=next}))
-                            },Modifier.weight(1f).semantics{contentDescription=label}.padding(vertical=14.dp),
+                            },Modifier.weight(1f).onFocusChanged{focused=it.isFocused}.semantics{contentDescription=label}.padding(vertical=14.dp),
                                 textStyle=MaterialTheme.typography.bodyLarge.copy(color=c.onSurface,textAlign=TextAlign.End),
                                 singleLine=true,cursorBrush=SolidColor(c.primary),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
                         }
@@ -431,7 +427,7 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
                         Text(DateFormat.getDateTimeInstance(3,3).format(Date(e.time))+" "+e.currency,fontSize=12.sp)
                         val total=remember(e){evaluate(e)?.get(e.resultIndex)}
                         Text(number(if(e.isTarget)total?.setScale(digits,java.math.RoundingMode.CEILING) else total)+" "+(if(tools[e.type].unit.isEmpty())e.currency else tools[e.type].unit),color=c.primary)
-                        Text(e.fields.take(3).joinToString(" / "),color=c.onSurfaceVariant)
+                        Text(e.fields.take(3).joinToString(" / "){compactAmount(it)},color=c.onSurfaceVariant)
                     }
                     TextButton(onClick={open(e);edited=true}){Text(tr("Копия|Copy|Көчүрүү"))}
                     TextButton(onClick={

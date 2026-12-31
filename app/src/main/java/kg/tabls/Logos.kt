@@ -1,6 +1,9 @@
 package kg.tabls
 
 import android.content.Context
+import java.io.File
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.luminance
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
@@ -23,6 +26,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
+private val known by lazy{instruments.map{it.name+if(it.category==3)"USD" else ""}.toSet()}
 private val images=android.util.LruCache<String,Bitmap>(90)
 private val requests=Semaphore(4)
 private val missing=android.util.LruCache<String,Long>(500)
@@ -36,7 +40,11 @@ private var bundled:Map<String,String>?=null
 private fun logo(ctx:Context,key:String):Bitmap?{
     images.get(key)?.let{return it}
     if((missing.get(key)?:0)>System.currentTimeMillis())return null
-    val bytes=packed(ctx,key)?.let{Base64.decode(it,Base64.DEFAULT)}?:run{
+    val file=File(ctx.cacheDir,"symbol-$key.png")
+    val local=packed(ctx,key)?.let{Base64.decode(it,Base64.DEFAULT)}
+    val disk=if(local==null && file.length() in 1L..524288L && System.currentTimeMillis()-file.lastModified()<604800000L)
+        runCatching{file.readBytes()}.getOrNull() else null
+    val bytes=local?:disk?:run{
         val conn=URL("https://images.financialmodelingprep.com/symbol/$key.png").openConnection() as HttpsURLConnection
         try{
             conn.connectTimeout=3500
@@ -61,21 +69,28 @@ private fun logo(ctx:Context,key:String):Bitmap?{
     require(opts.outWidth in 8..2048 && opts.outHeight in 8..2048)
     opts.inJustDecodeBounds=false
     while(maxOf(opts.outWidth,opts.outHeight)/opts.inSampleSize.coerceAtLeast(1)>256)opts.inSampleSize=opts.inSampleSize.coerceAtLeast(1)*2
-    return BitmapFactory.decodeByteArray(bytes,0,bytes.size,opts)?.also{images.put(key,it)}
+    return BitmapFactory.decodeByteArray(bytes,0,bytes.size,opts)?.also{
+        images.put(key,it)
+        if(local==null && disk==null)runCatching{
+            val temp=File.createTempFile("icon",null,ctx.cacheDir)
+            try{temp.writeBytes(bytes);temp.renameTo(file)}finally{temp.delete()}
+        }
+    }
 }
 @Composable
 fun Logo(item:Pick){
     val ctx=LocalContext.current
     val key=item.name.replace('.','-')+if(item.category==3)"USD" else ""
-    val image by produceState(images.get(key),key){
+    val image by androidx.compose.runtime.key(key){produceState(images.get(key),key){
         value=images.get(key)
         if(value==null && key.matches(Regex("[A-Z0-9-]{1,18}"))){
-            delay(125)
+            if(!known.contains(key))delay(90)
             value=withContext(Dispatchers.IO){requests.withPermit{
                 try{logo(ctx,key)}catch(_:java.io.IOException){null}catch(_:IllegalArgumentException){null}
             }}
             if(value==null)missing.put(key,System.currentTimeMillis()+300000)
         }
+    }
     }
     val bitmap=image
     val shape=RoundedCornerShape(12.dp)
@@ -89,7 +104,26 @@ fun Logo(item:Pick){
         else {
             // Keep the original canvas flush with the outline, inset transparent marks only.
             val transparent=remember(bitmap){android.graphics.Color.alpha(bitmap.getPixel(0,0))==0}
-            Image(bitmap.asImageBitmap(),null,Modifier.fillMaxSize().padding(if(transparent)4.dp else 0.dp))
+            val tone=remember(bitmap){
+                if(!transparent)0 else {
+                    var low=255
+                    var high=0
+                    val pixels=IntArray(bitmap.width*bitmap.height)
+                    bitmap.getPixels(pixels,0,bitmap.width,0,0,bitmap.width,bitmap.height)
+                    for(pixel in pixels)if((pixel ushr 24)>128){
+                        val r=(pixel ushr 16) and 255
+                        val g=(pixel ushr 8) and 255
+                        val b=pixel and 255
+                        low=minOf(low,r,g,b)
+                        high=maxOf(high,r,g,b)
+                    }
+                    when{low>190->1;high<65->-1;else->0}
+                }
+            }
+            val ink=MaterialTheme.colorScheme.onSurface
+            val contrast=if(ink.luminance()<.5f)1 else -1
+            Image(bitmap.asImageBitmap(),null,Modifier.fillMaxSize().padding(if(transparent)4.dp else 0.dp),
+                colorFilter=if(tone==contrast)ColorFilter.tint(ink) else null)
         }
     }
 }
