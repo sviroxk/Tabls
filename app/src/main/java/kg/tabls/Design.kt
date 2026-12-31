@@ -78,8 +78,9 @@ fun PickSheet(title:String,options:List<Pick>,selected:Int,tr:(String)->String,c
                         val item=options[i]
                         val on=i==selected
                         Row(Modifier.fillMaxWidth().background(if(on)c.primary.copy(alpha=.17f) else c.onSurface.copy(alpha=.045f),mid).clickable{choose(i);close()}.heightIn(min=66.dp).padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                            if(item.mark.isNotEmpty())Box(Modifier.size(42.dp).background(c.primary.copy(alpha=.10f),RoundedCornerShape(13.dp)),contentAlignment=Alignment.Center){
-                                if(item.category in listOf(0,1,3))Logo(item) else Text(item.mark,color=c.primary,fontSize=if(item.mark.length>2 && item.mark.first().isLetter())13.sp else 21.sp,fontWeight=FontWeight.SemiBold)
+                            if(item.category in listOf(0,1,3))Logo(item)
+                            else if(item.mark.isNotEmpty())Box(Modifier.size(42.dp).background(c.primary.copy(alpha=.10f),RoundedCornerShape(13.dp)),contentAlignment=Alignment.Center){
+                                Text(item.mark,color=c.primary,fontSize=if(item.mark.length>2 && item.mark.first().isLetter())13.sp else 21.sp,fontWeight=FontWeight.SemiBold)
                             }
                             Column(Modifier.weight(1f)){
                                 Text(item.name,fontSize=18.sp,fontWeight=FontWeight.SemiBold,color=if(on)c.primary else c.onSurface)

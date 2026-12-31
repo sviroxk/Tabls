@@ -5,13 +5,15 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -76,6 +78,18 @@ fun Logo(item:Pick){
         }
     }
     val bitmap=image
-    if(bitmap==null)Text(item.name.take(1))
-    else Image(bitmap.asImageBitmap(),null,Modifier.size(40.dp).background(if(key in listOf("ADAUSD","QQQ","XRPUSD"))Color(0xff505964) else Color.White,RoundedCornerShape(12.dp)).padding(5.dp))
+    val shape=RoundedCornerShape(12.dp)
+    Box(
+        Modifier.size(40.dp)
+            .clip(shape)
+            .border(1.dp,MaterialTheme.colorScheme.onSurface.copy(alpha=.20f),shape),
+        contentAlignment=Alignment.Center
+    ){
+        if(bitmap==null)Text(item.name.take(1))
+        else {
+            // Keep the original canvas flush with the outline, inset transparent marks only.
+            val transparent=remember(bitmap){android.graphics.Color.alpha(bitmap.getPixel(0,0))==0}
+            Image(bitmap.asImageBitmap(),null,Modifier.fillMaxSize().padding(if(transparent)4.dp else 0.dp))
+        }
+    }
 }
