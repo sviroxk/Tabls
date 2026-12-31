@@ -75,7 +75,7 @@ private fun Context.saveSnapshot(file:String,s:Snapshot){
 data class Index(val rows:List<Pick>,val day:String)
 private fun buildIndex(s:Snapshot,coins:Snapshot):Index{
     val items=linkedMapOf<Pair<String,Int>,Pick>()
-    instruments.filter{it.category>=3}.forEach{items[it.name to it.category]=it}
+    instruments.filter{it.category>=3 || s.rows.isBlank()}.forEach{items[it.name to it.category]=it}
     val known=instruments.associateBy{it.name to it.category}
     for(src in listOf(s,coins))for(line in src.rows.lineSequence()){
         val p=line.split('|',limit=3)
@@ -93,7 +93,11 @@ fun catalog(net:Boolean):Index{
     var index by remember{mutableStateOf(Index(instruments,""))}
     LaunchedEffect(net){
         withContext(Dispatchers.IO){
-            var stock=ctx.snapshot("us.list"){Snapshot("2026-12-30",GZIPInputStream(ctx.assets.open("symbols.gz")).bufferedReader().use{it.readText()})}
+            var stock=ctx.snapshot("us.list"){
+                // Android's asset merger normally unpacks .gz during the build.
+                val bundled=runCatching{ctx.assets.open("symbols")}.recoverCatching{GZIPInputStream(ctx.assets.open("symbols.gz"))}.getOrNull()
+                Snapshot("2026-12-30",bundled?.bufferedReader()?.use{it.readText()}.orEmpty())
+            }
             var crypt=ctx.snapshot("crypto.list"){Snapshot("",ctx.assets.open("coins.txt").bufferedReader().use{it.readText()})}
             index=buildIndex(stock,crypt)
             val prefs=ctx.getSharedPreferences("catalog",0)
