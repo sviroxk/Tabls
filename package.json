@@ -1,5 +1,5 @@
 {
-  "name":"tabls","version":"1.3.1","private":true,
+  "name":"tabls","version":"1.4.0","private":true,
   "scripts":{"apk":"node scripts/apk.cjs","release":"node scripts/apk.cjs --release","cloud":"eas build --platform android --profile preview"},
   "devDependencies":{"@expo/cli":"58.1.27","eas-cli":"28.5.0"}
 }

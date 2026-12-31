@@ -79,13 +79,23 @@ fun PickSheet(title:String,options:List<Pick>,selected:Int,tr:(String)->String,c
                         val on=i==selected
                         Row(Modifier.fillMaxWidth().background(if(on)c.primary.copy(alpha=.17f) else c.onSurface.copy(alpha=.045f),mid).clickable{choose(i);close()}.heightIn(min=66.dp).padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
                             if(item.mark.isNotEmpty())Box(Modifier.size(42.dp).background(c.primary.copy(alpha=.10f),RoundedCornerShape(13.dp)),contentAlignment=Alignment.Center){
-                                Text(item.mark,color=c.primary,fontSize=if(item.mark.length>2 && item.mark.first().isLetter())13.sp else 21.sp,fontWeight=FontWeight.SemiBold)
+                                if(item.category in listOf(0,1,3))Logo(item) else Text(item.mark,color=c.primary,fontSize=if(item.mark.length>2 && item.mark.first().isLetter())13.sp else 21.sp,fontWeight=FontWeight.SemiBold)
                             }
                             Column(Modifier.weight(1f)){
-                                Text(item.name+when(item.category){0->tr(" · Акция| · Stock| · Акция");1->" · ETF";3->tr(" · Крипто| · Crypto| · Крипто");4->tr(" · Металл| · Metal| · Металл");else->""},fontSize=18.sp,fontWeight=FontWeight.SemiBold,color=if(on)c.primary else c.onSurface)
+                                Text(item.name,fontSize=18.sp,fontWeight=FontWeight.SemiBold,color=if(on)c.primary else c.onSurface)
                                 if(item.detail.isNotBlank())Text(item.detail,fontSize=14.sp,lineHeight=19.sp,color=c.onSurfaceVariant)
                             }
-                            if(on)Text("✓",color=c.primary,fontSize=23.sp)
+                            val tag=when(item.category){
+                                0->tr("Акция|Stock|Акция")
+                                1->"ETF"
+                                2->tr("Облигация|Bond|Облигация")
+                                3->tr("Крипто|Crypto|Крипто")
+                                4->tr("Металл|Metal|Металл")
+                                5->tr("Валюта|Currency|Валюта")
+                                else->""
+                            }
+                            if(tag.isNotEmpty())Text(tag,fontSize=13.sp,color=c.onSurface.copy(alpha=.60f))
+                            if(on && tag.isEmpty())Text("✓",color=c.primary,fontSize=23.sp)
                         }
                     }
                 }
@@ -142,7 +152,7 @@ fun Instruments(e:Entry,index:Index,lang:Int,tr:(String)->String,change:(Entry)-
         val item=options.find{it.name==value}
         OutlinedTextField(value,edit,Modifier.fillMaxWidth(),singleLine=true,shape=mid,label={Text(label,fontSize=15.sp)},
             textStyle=MaterialTheme.typography.titleMedium.copy(fontSize=19.sp),
-            leadingIcon=if(item!=null && (id==2 || fx)){{Text(item.mark,fontSize=23.sp)}}else null,
+            leadingIcon=if(item!=null && (id==2 || fx)){{Text(item.mark,fontSize=23.sp)}}else if(item!=null && item.category in listOf(0,1,3)){{Logo(item)}}else null,
             trailingIcon={IconButton(onClick={picker=id},modifier=Modifier.size(54.dp).semantics{contentDescription=label}){Arrow()}})
         if(item!=null)Text(item.detail,Modifier.padding(start=8.dp),color=c.onSurfaceVariant,fontSize=14.sp)
     }

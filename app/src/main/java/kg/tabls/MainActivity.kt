@@ -66,6 +66,9 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
     val context=LocalContext.current
     val prefs=remember {context.getSharedPreferences("settings",0)}
     val online=connected()
+    val feedPrefs=remember{context.getSharedPreferences("feedSettings",0)}
+    var setup by rememberSaveable{mutableStateOf(!feedPrefs.getBoolean("introduced",false) && !feedPrefs.contains("Finnhub") && !feedPrefs.contains("Twelve Data"))}
+    var revision by remember{mutableIntStateOf(0)}
     val directory=catalog(online)
     val vault=remember { Vault(context) }
     val saved=remember { runCatching { vault.read() } }
@@ -73,6 +76,7 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
     var page by rememberSaveable { mutableStateOf(0) }
     var lang by rememberSaveable { mutableStateOf(prefs.getInt("lang",when(Locale.getDefault().language){"en"->1;"ky"->2;else->0})) }
     fun tr(s:String)=s.split('|').let{ parts -> parts.getOrElse(lang){parts[0]} }
+    if(setup)FeedSetup(::tr){setup=false;revision++}
     fun notice(msg:String){Toast.makeText(context,tr(msg),Toast.LENGTH_SHORT).show()}
     val error="Не удалось прочитать или сохранить данные|Cannot read or save data|Маалыматты сактоо же окуу мүмкүн эмес"
     val draft=remember{androidx.compose.runtime.saveable.Saver<Entry,String>(save={vault.seal(encode(listOf(it)))},restore={runCatching{decode(vault.unseal(it)).single()}.getOrNull()})}
@@ -207,7 +211,7 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
             }
             Panel{ Instruments(current,directory,lang,::tr,::replace) }
             if(original!=null)TextButton(onClick={original=null;current=current.copy(star=false);edited=true}){Text(tr("Редактирование · создать копию|Editing · make a copy|Түзөтүү · көчүрүү"))}
-            if(t==0 || t==8)Panel{Market(current,online,::tr){value->replace(current.copy(fields=f.toMutableList().also{it[if(t==0)2 else 1]=value}))}}
+            if(t==0 || t==8)key(revision){Panel{Market(current,online,::tr){value->replace(current.copy(fields=f.toMutableList().also{it[if(t==0)2 else 1]=value}))}}}
             if(t==0)Text(tr("Количество можно указать дробью, например 0,25. Оставь покупку пустой для расчёта выплаты без прибыли.|Enter fractional units like 0.25. Leave purchase blank for proceeds only.|0,25 сыяктуу үлүш жазыңыз. Алуу суммасы жок болсо төлөм гана эсептелет."),color=c.onSurfaceVariant)
             Surface(shape=MaterialTheme.shapes.large){
                 Column(Modifier.padding(horizontal=14.dp)){
@@ -441,6 +445,7 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
           }else{
             Text(tr("Настройки|Settings|Жөндөөлөр"),fontSize=26.sp)
             Panel{settings(::tr)}
+            Panel{SelectLine(tr("Котировки и API|Quotes and API|Баалар жана API")){setup=true}}
             Panel{Events(::tr)}
             Panel{
             TextButton(onClick={mode=(mode+1)%modeNames.size;prefs.edit().putInt("rounding",mode).apply()}){

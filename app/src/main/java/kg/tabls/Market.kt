@@ -152,11 +152,8 @@ fun Market(e:Entry,online:Boolean,tr:(String)->String,applyPrice:(String)->Unit)
     })}
     val token=tokens[id(provider)].orEmpty()
     val needsKey=provider in listOf("Finnhub","Twelve Data","Twelve FX")
-    var expanded by remember(group){mutableStateOf(needsKey && token.isEmpty())}
-    var menu by remember(group){mutableStateOf(false)}
-    var fallback by remember{mutableStateOf(false)}
-    var auto by remember{mutableStateOf(prefs.getBoolean("live",true))}
-    var showError by remember{mutableStateOf(false)}
+    val fallback=prefs.getBoolean("fallback",true)
+    val auto=prefs.getBoolean("live",true)
     var cached by remember(e.symbol,e.currency,provider){mutableStateOf(true)}
     var show by remember{mutableStateOf(false)}
     val symbol=e.symbol.trim().uppercase()
@@ -185,37 +182,19 @@ fun Market(e:Entry,online:Boolean,tr:(String)->String,applyPrice:(String)->Unit)
     var status by remember(symbol,cur,provider){mutableStateOf("")}
     val ready=(!needsKey || token.isNotBlank()) && symbol.matches(Regex("[A-Z0-9.:-]{1,20}")) && cur.length>=2
     val reference=provider in listOf("Frankfurter","НБКР")
-    val delayMs=if(reference)3600000L else if(provider.startsWith("Twelve"))10000L else 5000L
-    SelectLine(provider, tr("Котировки и курсы|Prices and rates|Баалар жана курстар")){expanded=!expanded}
-    if(expanded){
-        val sourceTitle=tr("Источник данных|Data provider|Маалымат булагы")
-        if(sources.size>1)SelectLine(sourceTitle){menu=true}
-        if(menu)PickSheet(sourceTitle,sources.map{Pick(it,when(it){"Finnhub","Twelve Data","Twelve FX"->tr("Личный API-ключ|Personal API key|Жеке API ачкычы");else->tr("Без ключа|No key required|Ачкычсыз")})},sources.indexOf(provider),tr,{menu=false}){provider=sources[it];prefs.edit().putString(group,provider).apply()}
-        if(needsKey){
-            OutlinedTextField(token,{tokens[id(provider)]=it.trim().take(256);cached=true;status="";if(it.isBlank())prefs.edit().remove(id(provider)).apply()},Modifier.fillMaxWidth(),
-                label={Text("API · "+id(provider))},singleLine=true,visualTransformation=PasswordVisualTransformation())
-            Text(tr("Рабочий ключ сохраняется зашифрованным на телефоне. Очисти поле для удаления.|Valid keys are encrypted on this device. Clear to delete.|Ачкыч шифрленип сакталат. Өчүрүү үчүн талааны тазалаңыз."),style=MaterialTheme.typography.bodySmall)
-            if(showError)Text(tr("Не удалось сохранить ключ|Key not saved|Ачкыч сакталган жок"))
-            if(!fx)Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
-                Text(tr("Резервный источник|Fallback provider|Кошумча булак"),Modifier.weight(1f));Switch(fallback,{fallback=it})
-            }
-        }
-        Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
-            Text(tr("Автообновление|Auto refresh|Автожаңыртуу"),Modifier.weight(1f))
-            Switch(auto,{auto=it;prefs.edit().putBoolean("live",it).apply()})
-        }
-    }
+    val delayMs=if(reference)3600000L else if(provider.startsWith("Twelve"))10000L else if(provider=="Coinbase")2500L else 5000L
+    if(!auto)Text(tr("Автообновление выключено|Auto refresh disabled|Автожаңыртуу өчүк"))
     LaunchedEffect(online,auto,provider,symbol,cur,token,fallback){
         cached=true;status=""
         if(!online || !auto || !ready)return@LaunchedEffect
-        delay(750)
+        delay(350)
         var failures=0
         while(isActive){
             val start=android.os.SystemClock.elapsedRealtime()
             if(quote==null)status="Загрузка…|Loading…|Жүктөлүүдө…"
             val keys=tokens.toMap()
             val pool=when{
-                fx->listOf(provider)+sources.filter{it!=provider && it!="Twelve FX"}
+                fx && fallback->listOf(provider)+sources.filter{it!=provider && it!="Twelve FX"}
                 fallback && needsKey->listOf(provider)+keys.keys.filter{it!=provider && !keys[it].isNullOrBlank()}
                 else->listOf(provider)
             }
@@ -228,11 +207,6 @@ fun Market(e:Entry,online:Boolean,tr:(String)->String,applyPrice:(String)->Unit)
             }else{
                 failures=0;cached=false;status=""
                 quote=next.copy(bars=quote?.takeIf{it.source==next.source}?.bars.orEmpty())
-                if(needsKey && next.source==provider && token.isNotEmpty()){
-                    val key=id(provider)
-                    if(prefs.getString(key,null)?.let{runCatching{vault.unseal(it)}.getOrNull()}!=token)
-                        showError=runCatching{prefs.edit().putString(key,vault.seal(token)).apply()}.isFailure
-                }
                 cache.edit().putString(cacheKey,JSONObject().put("value",next.price).put("provider",next.source).put("date",next.stamp).toString()).apply()
             }
             val period=when{
@@ -244,7 +218,7 @@ fun Market(e:Entry,online:Boolean,tr:(String)->String,applyPrice:(String)->Unit)
         }
     }
     if(!online)Text(tr("Нет сети|Offline|Интернет жок"))
-    if(needsKey && token.isBlank() && !expanded)Text(tr("Нажми на источник и введи ключ|Tap provider and enter key|Булакты тандап ачкычты жазыңыз"))
+    if(needsKey && token.isBlank())Text(tr("Ещё → Котировки и API|More → Quotes and API|Дагы → Баалар жана API"),style=MaterialTheme.typography.bodySmall)
     if(status.isNotEmpty())Text(tr(status))
     quote?.let {q->
         if(cached || !online || !auto)Text(tr("Сохранённое значение|Cached value|Сакталган баа"))
