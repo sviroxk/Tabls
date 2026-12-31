@@ -132,7 +132,7 @@ fun Events(tr:(String)->String){
         Switch(atOpen,{atOpen=it;p.edit().putBoolean("checkAtOpen",it).apply()})
     }
     if(!show)return
-    Text(tr("Проверки в фоне могут задерживаться. Не чаще раза в 15 минут.|Background checks may be delayed. At most every 15 minutes.|Текшерүү кечигиши мүмкүн. Аралыгы 15 мүнөттөн кем эмес."))
+    Text(tr("Проверки в фоне могут задерживаться. Не чаще раза в 15 минут. Короткий скачок можно пропустить.|Background checks may be delayed. At most every 15 minutes. Brief spikes may be missed.|Текшерүү кечигиши мүмкүн. Аралыгы 15 мүнөттөн кем эмес. Кыска өзгөрүү байкалбай калышы мүмкүн."))
     @Composable fun toggle(key:String,title:String,save:()->Unit={}){
         var on by remember{mutableStateOf(p.getBoolean(key,false))}
         Row(verticalAlignment=Alignment.CenterVertically){

@@ -29,7 +29,7 @@ data class Tariff(val name:String="",val base:String="percent",val cap:String=""
 }
 private fun brokerResult(e:Entry, base:List<D>,v:List<D>):List<D>{
     val plan=e.tariff
-    if(!e.saleOnly && e.buyN=="1" && e.sellN=="1" && plan==Tariff() && e.soldQty.isEmpty())return adjustOrders(base,v,e.buyParts,e.sellParts)
+    if(e.buyCredit=="0" && e.sellCredit=="0" && !e.saleOnly && e.buyN=="1" && e.sellN=="1" && plan==Tariff() && e.soldQty.isEmpty())return adjustOrders(base,v,e.buyParts,e.sellParts)
     fun fees(total:D, parts:String, selling:Boolean):D{
         val (rate,minimum,unit,flat)=if(selling && plan.sell.isNotEmpty())plan.sell.map{it.decimal()} else v.subList(3,7)
         val n=if(parts.isBlank())(if(selling)e.sellN else e.buyN).toInt().also{require(it in 1..999)} else 1
@@ -50,8 +50,8 @@ private fun brokerResult(e:Entry, base:List<D>,v:List<D>):List<D>{
             if(plan.round>=0)charge.setScale(plan.round,RoundingMode.HALF_UP) else charge
         }.fold(D.ZERO,D::add)*n.toBigDecimal()
     }
-    val a=if(e.saleOnly)D.ZERO else fees(base[6],e.buyParts,false)
-    val b=fees(base[7],e.sellParts,true)
+    val a=if(e.saleOnly)D.ZERO else fees(base[6],e.buyParts,false)-e.buyCredit.decimal()
+    val b=fees(base[7],e.sellParts,true)-e.sellCredit.decimal()
     val sold=if(e.soldQty.isEmpty())v[0] else e.soldQty.decimal()
     require(sold.signum()>0 && sold<=v[0])
     val share=sold.divide(v[0],mc)

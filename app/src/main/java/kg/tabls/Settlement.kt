@@ -38,17 +38,26 @@ data class TargetPrice(
     val otherCosts:Money,
     val desiredGain:Money,
     val buy:OrderFee,
-    val sell:OrderFee
+    val sell:OrderFee,
+    val purchaseOrders:Int=1,
+    val saleOrders:Int=1
 ){
-    private val cost get()=purchase+otherCosts+buy.charge(purchase,units)
+    init {require(purchaseOrders in 1..999 && saleOrders in 1..999)}
+    private val buyTotal=buy.copy(minimum=buy.minimum*purchaseOrders.toBigDecimal(),
+        flat=buy.flat*purchaseOrders.toBigDecimal())
+    private val saleTotal=sell.copy(minimum=sell.minimum*saleOrders.toBigDecimal(),
+        flat=sell.flat*saleOrders.toBigDecimal())
+    val purchaseFee get()=buyTotal.charge(purchase,units)
+    fun saleFee(price:Money)=saleTotal.charge(price*units,units)
+    private val cost get()=purchase+otherCosts+purchaseFee
     fun gain(price:Money):Money{
         val total=price*units
-        return total-sell.charge(total,units)-cost
+        return total-saleFee(price)-cost
     }
     fun minimumPrice(digits:Int):Money{
         require(units>zero && sell.percent<Money("100") && digits in 0..90)
-        val needed=cost+desiredGain+sell.flat+units*sell.perShare
-        val underMinimum=(needed+sell.minimum).divide(units,digits,CEILING)
+        val needed=cost+desiredGain+saleTotal.flat+units*sell.perShare
+        val underMinimum=(needed+saleTotal.minimum).divide(units,digits,CEILING)
         val overMinimum=needed.divide(units*(one-sell.percent.rateFraction()),digits,CEILING)
         return maxOf(underMinimum,overMinimum).also{check(gain(it)>=desiredGain)}
     }
@@ -61,7 +70,8 @@ fun Entry.targetPrice():TargetPrice{
     val (flat,sharedUnit,buyRate,buyMinimum,sellMinimum)=fees
     val saleUnit=if(flow.last().isBlank())sharedUnit else fees.last()
     return TargetPrice(units,purchase,otherCosts,fields.getOrNull(4)?.decimal()?:zero,
-        OrderFee(buyRate,buyMinimum,sharedUnit,flat),OrderFee(sellRate,sellMinimum,saleUnit,flat))
+        if(buyFeeIncluded)OrderFee(zero,zero,zero,zero) else OrderFee(buyRate,buyMinimum,sharedUnit,flat),
+        OrderFee(sellRate,sellMinimum,saleUnit,flat),orderCount(false),orderCount(true))
 }
 
 data class ScenarioResults(val up:Money,val down:Money,val sequential:Money)
@@ -128,5 +138,5 @@ fun Entry.investorExample():Entry{
     val inputs=fields.toMutableList()
     inputs[2]="0"
     inputs[3]="0.4"
-    return copy(fields=inputs,flow=listOf("0","0.04","0.4","1","1","0.04"))
+    return copy(buyFeeIncluded=false,fields=inputs,flow=listOf("0","0.04","0.4","1","1","0.04"))
 }

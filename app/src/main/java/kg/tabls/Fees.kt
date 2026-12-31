@@ -63,15 +63,21 @@ fun ExtraFees(e:Entry,tr:(String)->String,change:(Entry)->Unit){
     if(labels.isEmpty())return
     Panel{
         Text(tr("Дополнительные комиссии|Additional fees|Кошумча комиссиялар"),style=MaterialTheme.typography.titleMedium)
-        if(e.type in 3..5)Text(tr("Две операции. Не дублируй сборы в фиксированных расходах.|Two trades. Exclude these fees from fixed costs.|Эки бүтүм. Чыгымдарды кайталабаңыз."))
+        if(e.kind==CalculatorKind.AVERAGE)Text(tr("Две операции. Не дублируй сборы в фиксированных расходах.|Two trades. Exclude these fees from fixed costs.|Эки бүтүм. Чыгымдарды кайталабаңыз."))
         if(e.isTarget){
-            Text(tr("Один ордер на каждой стороне. Если комиссия покупки уже в расходах, оставь её поля нулевыми. Пустая ставка за акцию при продаже равна ставке покупки.|One order each way. Do not enter the purchase fee twice. Blank sale unit fee uses buy rate.|Ар тарапта бир ордер. Акыны эки жолу жазбаңыз."))
+            OrderCounts(e,tr,change)
+            Row{
+                Checkbox(e.buyFeeIncluded,{change(e.copy(buyFeeIncluded=it))})
+                Text(tr("Комиссия покупки уже в прочих расходах|Purchase fee included in other costs|Алуу акысы чыгымдарга кирген"))
+            }
+            Text(tr("Минимум действует на каждый равный ордер. Пустая ставка за акцию при продаже повторяет ставку покупки.|Minimum per equal order. Blank sale unit fee uses purchase rate.|Ар бир ордерге минимум. Бош сатуу акысы алуу ченин колдонот."))
             TextButton(onClick={
                 change(e.investorExample())
             }){Text(tr("Инвестор · заменить расходы и ставки|Investor · replace costs and fees|Инвестор · чыгымдарды алмаштыруу"))}
             Text(tr("Цена округляется вверх. Пример для акций США без сторонних сборов.|Price rounds up. US stock example, excludes third-party fees.|Баа өйдө тегеректелет. АКШ акцияларынын мисалы."))
         }
         labels.forEachIndexed{i,label->
+            if(e.isTarget && e.buyFeeIncluded && i in 2..3)return@forEachIndexed
             OutlinedTextField(e.flow[i],{s->if(s.matches(Regex("[0-9]{0,30}([.,][0-9]{0,30})?")))change(e.copy(flow=e.flow.toMutableList().also{it[i]=s}))},Modifier.fillMaxWidth(),singleLine=true,label={Text(tr(label))},placeholder={Text("0")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
         }
     }

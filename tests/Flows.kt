@@ -11,6 +11,6 @@ class FlowTest{
         val csv="Symbol,Quantity,TradePrice,Buy/Sell,IBCommission,TradeDate,CurrencyPrimary\nNVDA,1,10,BUY,-1,20261201,USD\nNVDA,-0.4,15,SELL,-0.5,20261202,USD\nNVDA,-0.6,20,SELL,-1,20261203,USD"
         val rows=brokerCsv(csv)
         check(rows.size==2 && rows.first().fields[6]=="0.4" && rows.last().tariff.sell.last()=="1")
-        check(runCatching{brokerCsv(csv.substringBeforeLast("\n"))}.isFailure)
+        check(previewCsv(csv.substringBeforeLast("\n")).openLots==1)
     }
 }
