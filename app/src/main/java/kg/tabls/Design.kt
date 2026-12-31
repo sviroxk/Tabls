@@ -41,14 +41,14 @@ fun Arrow(){
 }
 
 @Composable
-fun SelectLine(name:String,detail:String="",click:()->Unit){
+fun SelectLine(name:String,detail:String="",opened:Boolean?=null,click:()->Unit){
     val c=MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().background(c.primary.copy(alpha=.09f),mid).clickable(onClick=click).heightIn(min=58.dp).padding(horizontal=16.dp,vertical=9.dp),verticalAlignment=Alignment.CenterVertically){
         Column(Modifier.weight(1f)){
             if(detail.isNotEmpty())Text(detail,color=c.onSurfaceVariant,fontSize=13.sp)
             Text(name,fontSize=18.sp,fontWeight=FontWeight.SemiBold)
         }
-        Arrow()
+        Box(Modifier.graphicsLayer{rotationZ=when(opened){true->180f;false->0f;null->-90f}}){Arrow()}
     }
 }
 
@@ -56,6 +56,8 @@ fun SelectLine(name:String,detail:String="",click:()->Unit){
 @Composable
 fun PickSheet(title:String,options:List<Pick>,selected:Int,tr:(String)->String,close:()->Unit,choose:(Int)->Unit){
     val c=MaterialTheme.colorScheme
+    var info by remember{mutableStateOf<Pick?>(null)}
+    info?.let{AssetInfo(it,tr){info=null}}
     var query by remember{mutableStateOf("")}
     val found=remember(options,query){
         val q=query.trim()
@@ -77,8 +79,8 @@ fun PickSheet(title:String,options:List<Pick>,selected:Int,tr:(String)->String,c
                     items(found){i->
                         val item=options[i]
                         val on=i==selected
-                        Row(Modifier.fillMaxWidth().background(if(on)c.primary.copy(alpha=.17f) else c.onSurface.copy(alpha=.045f),mid).clickable{choose(i);close()}.heightIn(min=66.dp).padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                            if(item.category in listOf(0,1,3))Logo(item)
+                        Row(Modifier.fillMaxWidth().background(if(on)c.primary.copy(alpha=.17f) else c.onSurface.copy(alpha=.045f),mid).clickable{choose(i);close()}.heightIn(min=66.dp).padding(start=10.dp,end=4.dp,top=8.dp,bottom=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(7.dp)){
+                            if(item.alias!="asset-type" && item.category in listOf(0,1,3))Logo(item)
                             else if(item.mark.isNotEmpty())Box(Modifier.size(42.dp).background(c.primary.copy(alpha=.10f),RoundedCornerShape(13.dp)),contentAlignment=Alignment.Center){
                                 Text(item.mark,color=c.primary,fontSize=if(item.mark.length>2 && item.mark.first().isLetter())13.sp else 21.sp,fontWeight=FontWeight.SemiBold)
                             }
@@ -95,7 +97,15 @@ fun PickSheet(title:String,options:List<Pick>,selected:Int,tr:(String)->String,c
                                 5->tr("Валюта|Currency|Валюта")
                                 else->""
                             }
-                            if(tag.isNotEmpty())Text(tag,fontSize=13.sp,color=c.onSurface.copy(alpha=.60f))
+                            if(item.alias!="asset-type" && tag.isNotEmpty())Text(tag,fontSize=13.sp,color=c.onSurface.copy(alpha=.60f))
+                            if(item.category>=0){
+                                val hint=tr("Сведения|Details|Маалымат")+" "+item.name
+                                IconButton(onClick={info=item},modifier=Modifier.size(48.dp).semantics{contentDescription=hint}){
+                                    Box(Modifier.size(24.dp).border(1.dp,c.primary.copy(alpha=.65f),CircleShape),contentAlignment=Alignment.Center){
+                                        Text("!",fontSize=15.sp,lineHeight=17.sp,color=c.primary,fontWeight=FontWeight.Bold)
+                                    }
+                                }
+                            }
                             if(on && tag.isEmpty())Text("✓",color=c.primary,fontSize=23.sp)
                         }
                     }
@@ -123,7 +133,7 @@ private fun currencies(lang:Int):List<Pick>{
             else->iso?.let{Locale("",it).getDisplayCountry(locale)}.orEmpty()
         }
         val mark=when(code){"EUR"->"🇪🇺";"XOF","XAF","XCD"->"◎";else->iso?.let{flag(it)}?:"◇"}
-        Pick(code,listOf(region,name).filter{it.isNotBlank()}.joinToString(" · "),mark)
+        Pick(code,listOf(region,name).filter{it.isNotBlank()}.joinToString(" · "),mark,category=5)
     }
 }
 
@@ -162,7 +172,7 @@ fun Instruments(e:Entry,index:Index,lang:Int,tr:(String)->String,change:(Entry)-
     if(!fx && e.type==0)Text(tr("Нажми стрелку для поиска по названию или введи код акции, например AAPL.|Tap the arrow to search by name or enter a ticker such as AAPL.|Жебеден атын издеңиз же AAPL сыяктуу код жазыңыз."),fontSize=14.sp,lineHeight=19.sp,color=c.onSurfaceVariant)
     field(e.currency,target,2,money){s->if(s.matches(Regex("[a-zA-Z]{0,8}")))change(e.copy(currency=s.uppercase(Locale.ROOT)))}
     if(picker!=0){
-        val items=when(picker){1->symbols;2->money;else->types.mapIndexed{i,n->Pick(n,mark=listOf("↗","▦","%","₿","◆","⇄","＋")[i])}}
+        val items=when(picker){1->symbols;2->money;else->types.mapIndexed{i,n->Pick(n,mark=listOf("↗","▦","%","₿","◆","⇄","＋")[i],category=i,alias="asset-type")}}
         PickSheet(when(picker){1->source;2->target;else->category},items,when(picker){1->items.indexOfFirst{it.name==e.symbol};2->items.indexOfFirst{it.name==e.currency};else->e.asset},tr,{picker=0}){i->
             val name=items[i].name
             change(when(picker){

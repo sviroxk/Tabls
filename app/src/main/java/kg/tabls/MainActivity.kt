@@ -1,4 +1,5 @@
 package kg.tabls
+import kotlinx.coroutines.launch
 
 import android.os.Bundle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -170,6 +171,7 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
     val output=number(if(current.isTarget)amount?.setScale(digits,java.math.RoundingMode.CEILING) else amount)+" "+spec.unit.ifEmpty{cur}
     val accent=if((amount?.signum()?:0)<0)c.error else c.primary
     var quick by remember{mutableStateOf(false)}
+    val jump=rememberCoroutineScope()
     val scroll=rememberScrollState()
     LaunchedEffect(page,t){scroll.scrollTo(0)}
     Surface(Modifier.fillMaxSize(),color=c.background) {
@@ -180,6 +182,14 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
             TextButton(onClick={lang=(lang+1)%3;prefs.edit().putInt("lang",lang).apply()}){Text(listOf("RU","EN","KY")[lang])}
             TextButton(onClick=theme){Text("◐",fontSize=24.sp)}
         }
+        if(!privacy && page==0 && scroll.value>600){
+            Surface(onClick={jump.launch{scroll.animateScrollTo(0)}},color=c.surface,modifier=Modifier.fillMaxWidth()){
+                Row(Modifier.padding(horizontal=18.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically){
+                    Text(tr(outcome),Modifier.weight(1f),style=MaterialTheme.typography.labelLarge)
+                    Text(output+"  ↑",Modifier.weight(1f),color=accent,textAlign=TextAlign.End)
+                }
+            }
+        }
         if(!privacy)AutomaticUpdate(::tr)
         if(saved.isFailure)Text(tr(error),color=c.error)
         if(privacy){
@@ -189,7 +199,10 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
           if(page==0){
             SelectLine(tr(spec.name),tr("Калькулятор|Calculator|Калькулятор")){choose=true}
             Panel{
-            Text(tr(outcome),color=c.onSurfaceVariant)
+            Row(verticalAlignment=Alignment.CenterVertically){
+                Text(tr(outcome),Modifier.weight(1f),color=c.onSurfaceVariant)
+                Text(tr("Авторасчёт|Auto calculation|Автоэсеп"),style=MaterialTheme.typography.labelMedium,color=c.primary)
+            }
             Text(output,fontSize=34.sp,lineHeight=40.sp,fontWeight=androidx.compose.ui.text.font.FontWeight.Bold,color=accent,modifier=Modifier.clickable{
                 if(amount!=null)Toast.makeText(context,amount.stripTrailingZeros().toPlainString(),Toast.LENGTH_LONG).show()
             })
@@ -205,32 +218,46 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
                 Text(tr("Только рост|Rise only|Өсүү гана")+"   "+number(examples.up)+" "+cur,color=c.primary)
                 Text(tr("Только падение|Fall only|Төмөндөө гана")+"   "+number(examples.down)+" "+cur,color=c.error)
             }
-            if(!valid)Text(tr("Проверь значения|Check inputs|Маанилерди текшериңиз"),color=c.error)
+            if(!valid)Text(tr(when{
+                t==0 && f[0].toBigDecimalOrNull()?.signum()!=1 && f[0].replace(',','.').toBigDecimalOrNull()?.signum()!=1->"Введи количество больше нуля|Enter a positive quantity|Нөлдөн чоң сан жазыңыз"
+                t==0 && f[2].isBlank()->"Введи сумму или цену продажи|Enter a sale price or total|Сатуу баасын жазыңыз"
+                cur.isBlank()->"Выбери валюту|Select a currency|Валютаны тандаңыз"
+                else->"Проверь значения и расходы|Check values and costs|Маанилерди жана чыгымдарды текшериңиз"
+            }),color=c.error)
             if(result!=null && t==0 && !current.saleOnly){
                 Text(number(result[5].movePointRight(2).divide(result[3],2,HALF_UP))+" %",color=accent)
             }
             }
-            Panel{ Instruments(current,directory,lang,::tr,::replace) }
-            if(original!=null)TextButton(onClick={original=null;current=current.copy(star=false);edited=true}){Text(tr("Редактирование · создать копию|Editing · make a copy|Түзөтүү · көчүрүү"))}
-            if(t==0 || t==8)key(revision){Panel{Market(current,online,::tr){value->replace(current.copy(fields=f.toMutableList().also{it[if(t==0)2 else 1]=value}))}}}
-            if(t==0)Text(tr("Количество можно указать дробью, например 0,25. Оставь покупку пустой для расчёта выплаты без прибыли.|Enter fractional units like 0.25. Leave purchase blank for proceeds only.|0,25 сыяктуу үлүш жазыңыз. Алуу суммасы жок болсо төлөм гана эсептелет."),color=c.onSurfaceVariant)
+            var instrumentOpen by remember(t){mutableStateOf(t==8)}
+            var taxOpen by remember(t){mutableStateOf(false)}
+            var feesOpen by remember(t){mutableStateOf(false)}
+            var details by remember(t){mutableStateOf(false)}
+            SelectLine(listOf(current.symbol,cur).filter{it.isNotBlank()}.joinToString("  ·  ").ifBlank{tr("Выбрать|Select|Тандоо")},
+                tr(if(t==8)"Валютная пара|Currency pair|Валюта жуптары" else "Актив и валюта|Asset and currency|Актив жана валюта"),instrumentOpen){instrumentOpen=!instrumentOpen}
+            if(instrumentOpen)Panel{Instruments(current,directory,lang,::tr,::replace)}
+            if(original!=null && instrumentOpen)TextButton(onClick={original=null;current=current.copy(star=false);edited=true}){Text(tr("Редактирование · создать копию|Editing · make a copy|Түзөтүү · көчүрүү"))}
+            if(t==0 || t==8)key(revision){Market(current,online,::tr){value->replace(current.copy(fields=f.toMutableList().also{it[if(t==0)2 else 1]=value}))}}
+            if(t==0)Text(tr("Покупку можно пропустить — тогда увидишь, сколько получишь от продажи.|Skip purchase to see proceeds only.|Сатып алууну өткөрүп жиберсеңиз, сатуудан түшкөн акчаны көрөсүз."),style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant)
             Surface(shape=MaterialTheme.shapes.large){
                 Column(Modifier.padding(horizontal=14.dp)){
                     for(i in f.indices){
-                        if(t==0 && i in 1..2){
-                            val unit=if(i==1)current.each else current.saleEach
-                            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                                for(mode in listOf(false,true))FilterChip(selected=unit==mode,onClick={
-                                    if(unit!=mode)runCatching{
-                                        replace(current.changePriceMode(i,mode))
-                                    }.onFailure{notice("Проверь количество|Check quantity|Санын текшериңиз")}
-                                },label={Text(tr(if(mode)"За 1 шт.|Per unit|Бир даана" else "Сумма|Total|Сумма"))})
-                            }
+                        if(t==0 && i<3){
+                            DealField(current,i,::tr,::replace){notice("Сначала введи количество|Enter quantity first|Алгач санын жазыңыз")}
+                            continue
                         }
                         if(t==0 && i==3){
-                            Text(tr("Комиссии брокера|Broker fees|Брокер акысы"),fontSize=21.sp,modifier=Modifier.padding(vertical=12.dp))
+                            val feeValue=result?.let{number(it[0]+it[1])+" "+cur}.orEmpty()
+                            SelectLine(tr("Комиссии|Fees|Комиссиялар")+"  "+feeValue,
+                                current.tariff.name.ifBlank{tr("Тариф и ордера|Fees and orders|Тариф жана ордерлер")},feesOpen){feesOpen=!feesOpen}
+                            if(feesOpen){
                             TariffPanel(current,::tr,::replace)
                             OrderCounts(current,::tr,::replace)
+                            }
+                        }
+                        if(t==0 && i in 3..6 && !feesOpen)continue
+                        if(t==0 && i==7){
+                            SelectLine(tr("Налоги|Taxes|Салыктар")+"  "+result?.let{number(it[8])+" "+cur}.orEmpty(),opened=taxOpen){taxOpen=!taxOpen}
+                            if(!taxOpen)continue
                         }
                         val label=fieldLabel(i)
                         Row(Modifier.heightIn(min=62.dp),verticalAlignment=Alignment.CenterVertically){
@@ -248,23 +275,13 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
                 }
             }
             if(t==0){
-                SaleTaxes(current,::tr,::replace)
-                if(result!=null)Panel{
-                    if(current.buyCredit.decimal().signum()>0 || current.sellCredit.decimal().signum()>0)
-                        Text(tr("Возврат включён со знаком минус|Rebates reduce fees|Кайтарым акыдан кемитилди"))
-                    if(!current.saleOnly)Text(tr("Комиссия покупки|Buy fee|Алуу акысы")+"   "+number(result[0])+" "+cur)
-                    Text(tr("Комиссия продажи|Sell fee|Сатуу акысы")+"   "+number(result[1])+" "+cur)
-                    Text(tr("Комиссии брокера всего|Total broker fees|Жалпы комиссия")+"   "+number(result[0]+result[1])+" "+cur,color=c.primary)
-                    if(result[9].signum()>0){
-                        Text(tr("Дивиденды после налога отдельно|Net dividends, separate|Таза дивиденддер өзүнчө")+"   "+number(result[9]-result[12])+" "+cur)
-                        Text(tr("Налог на дивиденды|Dividend tax|Дивиденд салыгы")+"   "+number(result[12])+" "+cur)
-                    }
-                    Text(tr("Налоги всего|Total taxes|Жалпы салык")+"   "+number(result[8])+" "+cur)
-                    if(current.saleOnly)Text(tr("Покупка неизвестна. Прибыль и налог на прибыль не рассчитаны.|No cost basis. Gain and gain tax unavailable.|Алуу баасы жок. Пайда жана пайда салыгы эсептелген жок."))
-                }
-                SelectLine(tr("Другие расходы и ордера|Other costs and orders|Башка чыгымдар")){expanded=!expanded}
+                if(taxOpen)SaleTaxes(current,::tr,::replace)
+                SelectLine(tr("Другие расходы и ордера|Other costs and orders|Башка чыгымдар"),opened=expanded){expanded=!expanded}
             }else ExtraFees(current,::tr,::replace)
             if(t==0 && expanded){
+                var more by remember{mutableIntStateOf(0)}
+                SelectLine(tr("Дивиденды, конвертация и налоги|Dividends, FX and taxes|Дивиденддер, курс жана салыктар"),opened=more==1){more=if(more==1)0 else 1}
+                if(more==1){
                 var taxMenu by remember{mutableStateOf(false)}
                 if(!current.saleOnly)TextButton(onClick={taxMenu=!taxMenu}){Text(tr("Примеры налоговых ставок ▾|Tax scenarios ▾|Салык мисалдары ▾"))}
                 if(taxMenu && !current.saleOnly){
@@ -298,6 +315,9 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
                     }
                 }
                 if(!current.saleOnly)Text(tr("Укажи налог на прибыль суммой или процентом. База — положительная прибыль после комиссий, конвертации и выбранных вычетов. Дивиденды укажи за проданную часть.|Use either a fixed tax or a rate on positive gains after fees, FX and selected deductions. Enter dividends for sold units.|Салыкты сумма же пайыз менен жазыңыз. Сатылган бөлүктүн дивиденддерин киргизиңиз."))
+                }
+                SelectLine(tr("Частичная продажа и даты|Partial sale and dates|Жарым-жартылай сатуу жана күндөр"),opened=more==2){more=if(more==2)0 else 2}
+                if(more==2){
                 OutlinedTextField(current.soldQty,{value->
                     if(value.matches(Regex("[0-9]{0,30}([.,][0-9]{0,30})?")))replace(current.copy(soldQty=value))
                 },Modifier.fillMaxWidth(),label={Text(tr("Продано (пусто = всё)|Sold units (blank = all)|Сатылганы (бош = баары)"))})
@@ -312,7 +332,9 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
                         },now.year,now.monthValue-1,now.dayOfMonth).show()
                     }){Text(if(side==0)current.bought.ifEmpty{tr("Дата покупки|Buy date|Сатып алуу күнү")} else current.sold.ifEmpty{tr("Дата продажи|Sale date|Сатуу күнү")})}
                 }
-                Text(tr("Несколько ордеров|Multiple orders|Бир нече ордер"),fontSize=19.sp)
+                }
+                SelectLine(tr("Разные суммы ордеров|Unequal orders|Ар башка ордерлер"),opened=more==3){more=if(more==3)0 else 3}
+                if(more==3){
                 Text(tr("Введи суммы через ; кроме последней. Остаток рассчитается сам. Для одного ордера оставь пустым.|Enter order values separated by ; except the last one. Remainder is automatic. Leave empty for one order.|Акыркыдан башка суммаларды ; аркылуу жазыңыз. Калдык автоматтык эсептелет. Бир ордер үчүн бош калтырыңыз."),fontSize=14.sp)
                 for(side in 0..1){
                     if(side==0 && current.saleOnly)continue
@@ -339,21 +361,39 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
                     }
                 }
             }
-            if(t==0 && result!=null && !current.saleOnly){
-                if(expanded){
+            }
+            if(t==0){
+                if(result!=null)SelectLine(tr("Как получился итог|Result breakdown|Жыйынтык кантип эсептелди"),opened=details){details=!details}
+                if(details && result!=null)Panel{
+                    if(current.buyCredit.decimal().signum()>0 || current.sellCredit.decimal().signum()>0)
+                        Text(tr("Возврат включён со знаком минус|Rebates reduce fees|Кайтарым акыдан кемитилди"))
+                    if(!current.saleOnly)Text(tr("Комиссия покупки|Buy fee|Алуу акысы")+"   "+number(result[0])+" "+cur)
+                    Text(tr("Комиссия продажи|Sell fee|Сатуу акысы")+"   "+number(result[1])+" "+cur)
+                    Text(tr("Комиссии брокера всего|Total broker fees|Жалпы комиссия")+"   "+number(result[0]+result[1])+" "+cur,color=c.primary)
+                    if(result[9].signum()>0){
+                        Text(tr("Дивиденды после налога отдельно|Net dividends, separate|Таза дивиденддер өзүнчө")+"   "+number(result[9]-result[12])+" "+cur)
+                        Text(tr("Налог на дивиденды|Dividend tax|Дивиденд салыгы")+"   "+number(result[12])+" "+cur)
+                    }
+                    Text(tr("Налоги всего|Total taxes|Жалпы салык")+"   "+number(result[8])+" "+cur)
+                    if(current.saleOnly)Text(tr("Покупка неизвестна. Прибыль и налог на прибыль не рассчитаны.|No cost basis. Gain and gain tax unavailable.|Алуу баасы жок. Пайда жана пайда салыгы эсептелген жок."))
+                }
+            }
+            if(details && t==0 && result!=null && !current.saleOnly){
+                run{
                     if(current.tariff==Tariff())Text(tr("Минимум применяется к проценту за каждый ордер. Плата за доли пропорциональна.|Per-order minimum on percentage, proportional unit fee.|Ар ордер үчүн минимум пайызга колдонулат, үлүш акысы пропорционалдуу."))
                     Text(tr("Комиссии покупки / продажи|Buy / sell fees|Алуу / сатуу акысы")+"   "+number(result[0])+" / "+number(result[1]))
                 }
-                if(expanded){
+                run{
                     Text(tr("Продажа + дивиденды − покупка − расходы − налоги|Sale + dividends − purchase − costs − taxes|Сатуу + дивиденд − сатып алуу − чыгым − салык"))
                     Text(number(result[7])+" + "+number(result[9])+" − "+number(result[6])+" − "+number(result[2])+" − "+number(result[8])+" = "+number(result[5]))
                 }
                 val soldCount=current.soldQty.ifEmpty{f[0]}.decimal()
                 Summary(result,soldCount,cur,::number,::tr)
             }
-            if(t==0 && result!=null && !current.saleOnly)TradeCharts(result,result[8],::tr)
+            if(details && t==0 && result!=null && !current.saleOnly)TradeCharts(result,result[8],::tr)
             if(t==14 || t==2)TaxHelp(::tr){rate->replace(current.copy(fields=f.toMutableList().also{it[if(t==14)2 else 3]=rate}))}
-            if(t==13 && result!=null){
+            if(t==13 && result!=null)SelectLine(tr("Таблица сценариев|Scenario table|Сценарийлер"),opened=details){details=!details}
+            if(t==13 && result!=null && details){
                 val base=f[0].decimal()
                 val costs=f[3].decimal()+current.flow[0].ifBlank{"0"}.decimal()
                 val points=listOf(-50,-25,-10,0,10,25,50)

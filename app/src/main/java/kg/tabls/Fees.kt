@@ -31,8 +31,8 @@ fun OrderCounts(e:Entry,tr:(String)->String,change:(Entry)->Unit){
 val saleTaxLabels=listOf("Налог от суммы продажи, %|Tax on sale value, %|Сатуу суммасынан салык, %","Налог за ордер продажи|Tax per sale order|Сатуу ордерине салык","Налог за проданную акцию|Tax per sold share|Сатылган акцияга салык")
 @Composable
 fun SaleTaxes(e:Entry,tr:(String)->String,change:(Entry)->Unit){
-    var show by remember{mutableStateOf(e.saleTaxes.any{it.isNotBlank()})}
-    SelectLine(tr("Налог с продажи|Sale taxes|Сатуу салыгы")){show=!show}
+    var show by remember{mutableStateOf(false)}
+    SelectLine(tr("Налог с продажи|Sale taxes|Сатуу салыгы"),opened=show){show=!show}
     if(show){
         Text(tr("Укажи только применимые сборы. Они складываются с налогом суммой. Один сбор вводи один раз.|Enter only applicable charges. Added to fixed tax. Do not duplicate.|Тиешелүү төлөмдөрдү бир гана жолу жазыңыз."))
         saleTaxLabels.forEachIndexed{i,name->
@@ -61,8 +61,10 @@ fun extraLabels(t:Int):List<String>{
 fun ExtraFees(e:Entry,tr:(String)->String,change:(Entry)->Unit){
     val labels=extraLabels(e.type)
     if(labels.isEmpty())return
+    var opened by remember(e.type){mutableStateOf(false)}
+    SelectLine(tr("Дополнительные комиссии|Additional fees|Кошумча комиссиялар"),opened=opened){opened=!opened}
+    if(!opened)return
     Panel{
-        Text(tr("Дополнительные комиссии|Additional fees|Кошумча комиссиялар"),style=MaterialTheme.typography.titleMedium)
         if(e.kind==CalculatorKind.AVERAGE)Text(tr("Две операции. Не дублируй сборы в фиксированных расходах.|Two trades. Exclude these fees from fixed costs.|Эки бүтүм. Чыгымдарды кайталабаңыз."))
         if(e.isTarget){
             OrderCounts(e,tr,change)

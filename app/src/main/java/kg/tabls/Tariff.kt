@@ -70,12 +70,12 @@ fun TariffPanel(e:Entry,tr:(String)->String,update:(Entry)->Unit){
     val defaults=catalog.getJSONArray("templates")
     val plan=e.tariff
     var menu by remember{mutableStateOf(false)}
-    var advanced by remember{mutableStateOf(plan!=Tariff())}
+    var advanced by remember{mutableStateOf(false)}
     fun applyPlan(j:JSONObject){
         val rates=listOf("rate","minimum","unit","flat").map{j.getString(it)}
         update(e.copy(fields=e.fields.take(3)+rates+e.fields.last(),tariff=Tariff.from(j),currency=j.getString("currency")))
         menu=false
-        advanced=true
+        advanced=false
     }
     val label=tr("Тариф брокера|Broker plan|Брокер тарифи")
     SelectLine(plan.name.ifEmpty{tr("Выбрать тариф|Choose fees|Тариф тандоо")},label){menu=true}

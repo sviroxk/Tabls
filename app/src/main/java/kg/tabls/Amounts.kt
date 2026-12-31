@@ -39,3 +39,18 @@ fun Entry.changePriceMode(i:Int,unit:Boolean):Entry{
     return if(i==1)copy(each=unit,fields=data,buyTotal=saved)
         else copy(saleEach=unit,fields=data,sellTotal=saved)
 }
+
+fun quoteTitle(asset:Int,fx:Boolean,code:String):String=when{
+    fx->"Курс за 1 $code|Rate per 1 $code|1 $code курсу"
+    asset==0->"Цена 1 акции $code|Price per share of $code|1 $code акциясынын баасы"
+    asset==1->"Цена 1 пая ETF $code|Price per ETF share · $code|1 ETF үлүшү · $code"
+    asset==3->"Цена 1 монеты $code|Price per coin · $code|1 $code монетасынын баасы"
+    else->"Цена за 1 ед. $code|Price per unit · $code|1 даананын баасы · $code"
+}
+
+fun Entry.quoteInput(price:String):String{
+    if(type==8 || saleEach)return price
+    val qty=soldQty.ifEmpty{fields[0]}.decimal()
+    require(qty.signum()>0)
+    return (price.decimal()*qty).stripTrailingZeros().toPlainString().also{it.decimal()}
+}

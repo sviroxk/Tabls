@@ -168,7 +168,7 @@ fun Market(e:Entry,online:Boolean,tr:(String)->String,applyPrice:(String)->Unit)
     var applied by remember(symbol,cur,provider){mutableStateOf<String?>(null)}
     val index=if(e.type==8)1 else 2
     fun use(q:Quote)=runCatching{
-        val value=if(e.type==8 || e.saleEach)q.price else (q.price.decimal()*e.soldQty.ifEmpty{e.fields[0]}.decimal()).stripTrailingZeros().toPlainString()
+        val value=e.quoteInput(q.price)
         value.decimal()
         applied=value
         applyPrice(value)
@@ -217,23 +217,48 @@ fun Market(e:Entry,online:Boolean,tr:(String)->String,applyPrice:(String)->Unit)
             delay(maxOf(500L,period-(android.os.SystemClock.elapsedRealtime()-start)))
         }
     }
-    if(!online)Text(tr("Нет сети|Offline|Интернет жок"))
-    if(needsKey && token.isBlank())Text(tr("Ещё → Котировки и API|More → Quotes and API|Дагы → Баалар жана API"),style=MaterialTheme.typography.bodySmall)
-    if(status.isNotEmpty())Text(tr(status))
+    var open by remember(symbol,cur){mutableStateOf(false)}
+    fun pretty(price:String)=compactAmount(price).let{if(tr("ru|en|ky")=="en")it else it.replace('.',',')}
+    val summary=when{
+        quote!=null->pretty(quote!!.price)+" "+cur
+        !online->tr("Нет сети|Offline|Интернет жок")
+        needsKey && token.isBlank()->tr("Ещё → Котировки и API|More → Quotes and API|Дагы → Баалар жана API")
+        else->tr(status)
+    }
+    if(symbol.isNotEmpty() && summary.isNotBlank()){
+        val stale=cached || !online || !auto
+        if(quote!=null){
+            val q=quote!!
+            val label=tr(quoteTitle(e.asset,fx,symbol))
+            val note=when{
+                stale->tr("Сохранено|Cached|Сакталган")
+                q.source in listOf("Frankfurter","НБКР")->tr("Справочно|Reference|Маалымат")
+                else->tr("Котировка|Quote|Баа")
+            }
+            SelectLine(summary,label+" · "+note,open){open=!open}
+            Text(q.source+" · "+q.stamp,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        else if(status.isNotEmpty())Text(summary,style=MaterialTheme.typography.bodySmall)
+    }
     quote?.let {q->
-        if(cached || !online || !auto)Text(tr("Сохранённое значение|Cached value|Сакталган баа"))
-        if(q.source=="НБКР" || q.source=="Frankfurter")Text(tr("Справочный курс|Reference rate|Маалымат курсу"))
-        else Text(tr("Время поставщика · возможна задержка|Provider time · may be delayed|Булактын убактысы · кечигиши мүмкүн"),style=MaterialTheme.typography.bodySmall)
-        Text(q.price+" "+cur,color=MaterialTheme.colorScheme.onSurface.copy(alpha=0.65f),style=MaterialTheme.typography.titleLarge)
-        Text(q.source+" · "+q.stamp+" · "+q.symbol,color=MaterialTheme.colorScheme.onSurfaceVariant)
-        TextButton(onClick={use(q).onFailure{status="Проверь количество|Check quantity|Санын текшериңиз"}}){
-            Text(q.price+" "+cur+"   →   "+tr(if(e.type==8)"Курс|Rate|Курс" else "Продажа|Sale|Сатуу"))
+        if(open){
+            if(status.isNotEmpty())Text(tr(status))
+            val total=runCatching{e.quoteInput(q.price)}.getOrNull()
+            if(e.type==0 && !e.saleEach && total!=null){
+                val quantity=e.soldQty.ifEmpty{e.fields[0]}
+                Text(pretty(q.price)+" × "+pretty(quantity)+" = "+pretty(total)+" "+cur)
+                Text(tr("До комиссий и налогов|Before fees and tax|Комиссия жана салыктарга чейин"),style=MaterialTheme.typography.bodySmall)
+            }
+            Button(enabled=total!=null,onClick={use(q).onFailure{status="Проверь количество|Check quantity|Санын текшериңиз"}}){
+                Text(tr(if(e.type==8)"Использовать курс|Use rate|Курсту колдонуу" else "Подставить в продажу|Use for sale|Сатууга колдонуу"))
+            }
+            if(auto)Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+                Text(tr(if(e.type==8)"Обновлять курс в расчёте|Update rate in calculation|Эсептеги курсту жаңыртуу" else "Обновлять цену продажи до ручного ввода|Update sale until edited|Кол менен өзгөрткөнгө чейин жаңыртуу"),Modifier.weight(1f))
+                Switch(follow,{follow=it})
+            }
         }
-        if(auto)Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
-            Text(tr("Подставлять до ручного ввода|Follow until manual edit|Кол менен киргизгенге чейин"),Modifier.weight(1f))
-            Switch(follow,{follow=it})
-        }
-        if(auto && !cached && online && e.type==0 && !e.saleOnly)LiveThreshold(e,q,tr)
+        if(auto && !cached && online && e.type==0 && !e.saleOnly)LiveThreshold(e,q,tr,open)
+        if(!open)return@let
         if(q.source=="Coinbase" || (q.source=="Twelve Data" && !tokens[q.source].isNullOrBlank())){
             val chartKey=tokens[q.source].orEmpty()
             LaunchedEffect(show,q.source,symbol,cur){
@@ -256,7 +281,7 @@ fun Market(e:Entry,online:Boolean,tr:(String)->String,applyPrice:(String)->Unit)
 }
 
 @Composable
-private fun LiveThreshold(e:Entry,q:Quote,tr:(String)->String){
+private fun LiveThreshold(e:Entry,q:Quote,tr:(String)->String,visible:Boolean){
     val ctx=LocalContext.current
     var kind by remember(e.symbol){mutableIntStateOf(0)}
     var target by remember{mutableStateOf("")}
@@ -283,10 +308,17 @@ private fun LiveThreshold(e:Entry,q:Quote,tr:(String)->String){
             armed=false
         }
     }
-    Text(tr("Сигнал на открытом экране · один ордер продажи|On-screen alert · one sale order|Экрандагы белги · бир сатуу ордери"))
+    var editAlert by remember(e.symbol){mutableStateOf(false)}
+    if(!visible)return
+    SelectLine(tr("Сигнал о цене или прибыли|Price or profit alert|Баа же пайда белгиси"),if(armed)tr(names[kind])+" "+target else tr("Необязательно|Optional|Милдеттүү эмес"),editAlert){editAlert=!editAlert}
+    if(!editAlert)return
+    Text(tr("Выбери условие и включи сигнал. Он сработает один раз, пока открыт расчёт. Для прибыли учитывается один ордер продажи.|Pick a condition and enable the alert. It fires once on this screen. Profit assumes one sale order.|Шарт тандап, белгини күйгүзүңүз. Бул экранда бир жолу иштейт. Пайда бир сатуу ордери менен эсептелет."))
+    var pick by remember{mutableStateOf(false)}
+    SelectLine(tr(names[kind])){pick=true}
+    if(pick)PickSheet(tr("Условие|Condition|Шарт"),names.map{Pick(tr(it))},kind,tr,{pick=false}){kind=it;armed=false;target=""}
     Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
-        TextButton(onClick={kind=(kind+1)%names.size;armed=false}){Text(tr(names[kind]))}
-        if(kind!=2)OutlinedTextField(target,{target=it.take(62);armed=false},Modifier.weight(1f),singleLine=true)
+        if(kind!=2)OutlinedTextField(target,{target=it.take(62);armed=false},Modifier.weight(1f),singleLine=true,label={Text(if(kind==4)"%" else e.currency)})
+        else Text(tr("Без убытка|Break-even|Чыгымсыз"),Modifier.weight(1f))
         Switch(checked=armed,onCheckedChange={armed=it},enabled=value!=null && goal!=null)
     }
     if(hit)Text("✓ "+tr(names[kind]),color=MaterialTheme.colorScheme.primary)
