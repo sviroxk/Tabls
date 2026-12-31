@@ -47,7 +47,7 @@ internal fun readFeed(url:String, headers:Map<String,String> = emptyMap()):Strin
         }
     }finally{c.disconnect()}
 }
-private fun stamp(time:Long)=DateFormat.getDateTimeInstance(3,3).format(Date(time*1000))
+private fun stamp(time:Long)=DateFormat.getDateTimeInstance(3,2).format(Date(time*1000))
 fun marketQuote(source:String,symbol:String,cur:String,key:String="",history:Boolean=true):Quote {
     require(symbol.matches(Regex("[A-Z0-9.:-]{1,20}")) && cur.matches(Regex("[A-Z]{2,8}")))
     val id="$symbol/$cur"
@@ -86,11 +86,17 @@ fun marketQuote(source:String,symbol:String,cur:String,key:String="",history:Boo
             val v=JSONObject(readFeed("https://finnhub.io/api/v1/quote?symbol=$symbol",mapOf("X-Finnhub-Token" to key)))
             Quote(id,v.get("c").toString(),source,stamp(v.getLong("t")))
         }
+        "Twelve FX"->{
+            require(key.isNotBlank())
+            val v=JSONObject(readFeed("https://api.twelvedata.com/quote?symbol=$id",mapOf("Authorization" to "apikey $key")))
+            require(v.getString("symbol").equals(id,true))
+            Quote(id,v.get("close").toString(),source,stamp(v.optLong("last_quote_at",v.getLong("timestamp"))))
+        }
         "Twelve Data"->{
             require(key.isNotBlank())
             val v=JSONObject(readFeed("https://api.twelvedata.com/quote?symbol=$symbol",mapOf("Authorization" to "apikey $key")))
             require(v.getString("currency")==cur)
-            Quote(id,v.get("close").toString(),source,stamp(v.getLong("timestamp")))
+            Quote(id,v.get("close").toString(),source,stamp(v.optLong("last_quote_at",v.getLong("timestamp"))))
         }
         else->error("source")
     }
@@ -128,18 +134,30 @@ fun Chart(bars:List<Bar>,tr:(String)->String){
     }
 }
 @Composable
-fun Market(e:Entry,tr:(String)->String,applyPrice:(String)->Unit){
+fun Market(e:Entry,online:Boolean,tr:(String)->String,applyPrice:(String)->Unit){
     val ctx=LocalContext.current
     val fx=e.type==8 || e.asset==5
-    val sources=if(fx)listOf("Frankfurter","НБКР") else listOf("Coinbase","Finnhub","Twelve Data")
-    var enabled by remember{mutableStateOf(false)}
-    var menu by remember{mutableStateOf(false)}
-    var provider by remember(fx,e.asset){mutableStateOf(if(fx)"Frankfurter" else if(e.asset==3)"Coinbase" else "Finnhub")}
-    val tokens=remember{mutableStateMapOf<String,String>()}
-    val token=tokens[provider].orEmpty()
+    val sources=if(fx)listOf("Twelve FX","Frankfurter","НБКР") else if(e.asset==3)listOf("Coinbase") else listOf("Finnhub","Twelve Data")
+    val prefs=remember{ctx.getSharedPreferences("feedSettings",0)}
+    val vault=remember{Vault(ctx)}
+    fun id(s:String)=if(s=="Twelve FX")"Twelve Data" else s
+    val tokens=remember{mutableStateMapOf<String,String>().apply{
+        for(s in listOf("Finnhub","Twelve Data"))prefs.getString(s,null)?.let{enc->runCatching{put(s,vault.unseal(enc))}}
+    }}
+    val group=if(fx)"fx" else if(e.asset==3)"crypto" else "stock"
+    var provider by remember(group){mutableStateOf(prefs.getString(group,null)?.takeIf{it in sources}?:when{
+        fx && tokens["Twelve Data"].isNullOrEmpty()->"Frankfurter"
+        group=="stock" && tokens["Finnhub"].isNullOrEmpty() && !tokens["Twelve Data"].isNullOrEmpty()->"Twelve Data"
+        else->sources.first()
+    })}
+    val token=tokens[id(provider)].orEmpty()
+    val needsKey=provider in listOf("Finnhub","Twelve Data","Twelve FX")
+    var expanded by remember(group){mutableStateOf(needsKey && token.isEmpty())}
+    var menu by remember(group){mutableStateOf(false)}
     var fallback by remember{mutableStateOf(false)}
-    var auto by remember(e.symbol,e.currency,e.asset){mutableStateOf(false)}
-    var attempt by remember(e.symbol,e.currency,e.asset){mutableStateOf(0)}
+    var auto by remember{mutableStateOf(prefs.getBoolean("live",true))}
+    var showError by remember{mutableStateOf(false)}
+    var cached by remember(e.symbol,e.currency,provider){mutableStateOf(true)}
     var show by remember{mutableStateOf(false)}
     val symbol=e.symbol.trim().uppercase()
     val cache=remember{ctx.getSharedPreferences("quotes",Context.MODE_PRIVATE)}
@@ -153,61 +171,85 @@ fun Market(e:Entry,tr:(String)->String,applyPrice:(String)->Unit){
     var applied by remember(symbol,cur,provider){mutableStateOf<String?>(null)}
     val index=if(e.type==8)1 else 2
     fun use(q:Quote)=runCatching{
-        val value=if(e.type==8 || e.each)q.price else (q.price.decimal()*e.soldQty.ifEmpty{e.fields[0]}.decimal()).stripTrailingZeros().toPlainString()
+        val value=if(e.type==8 || e.saleEach)q.price else (q.price.decimal()*e.soldQty.ifEmpty{e.fields[0]}.decimal()).stripTrailingZeros().toPlainString()
         value.decimal()
         applied=value
         applyPrice(value)
     }
     LaunchedEffect(e.fields[index]){
-        if(e.fields[index]!=applied)follow=false
+        if(e.fields[index].isBlank())follow=true else if(e.fields[index]!=applied)follow=false
     }
-    LaunchedEffect(quote,follow,e.each,e.fields[0],e.soldQty){
-        if(follow)quote?.let{use(it)}
+    LaunchedEffect(quote,follow,e.saleEach,e.fields[0],e.soldQty,cached){
+        if(follow && !cached)quote?.let{use(it)}
     }
     var status by remember(symbol,cur,provider){mutableStateOf("")}
-    TextButton(onClick={enabled=!enabled;auto=false;attempt=0;follow=false}){Text(tr(if(enabled)"Скрыть котировки|Hide quotes|Бааны жашыруу" else "Котировки и курсы|Prices and rates|Баалар жана курстар"))}
-    if(!enabled)return
-    Text(tr(if(fx)"Справочный курс с датой источника|Reference rate with date|Датасы бар курс" else "Котировки могут запаздывать|Quotes may be delayed|Баа кечигиши мүмкүн"))
-    val sourceTitle=tr("Источник данных|Data provider|Маалымат булагы")
-    SelectLine(provider,sourceTitle){menu=true}
-    if(menu)PickSheet(sourceTitle,sources.map{Pick(it,when(it){"Finnhub","Twelve Data"->tr("Личный API-ключ|Personal API key|Жеке API ачкычы");else->tr("Без ключа|No key required|Ачкычсыз")})},sources.indexOf(provider),tr,{menu=false}){auto=false;attempt=0;provider=sources[it]}
-    val needsKey=provider in listOf("Finnhub","Twelve Data")
-    var live by remember{mutableStateOf(true)}
-    LaunchedEffect(enabled,live,token,provider,symbol,cur){
-        if(enabled && live && (!needsKey || token.length>=4) && symbol.isNotBlank() && cur.length>=3){
-            delay(900);auto=true;attempt++
+    val ready=(!needsKey || token.isNotBlank()) && symbol.matches(Regex("[A-Z0-9.:-]{1,20}")) && cur.length>=2
+    val reference=provider in listOf("Frankfurter","НБКР")
+    val delayMs=if(reference)3600000L else if(provider.startsWith("Twelve"))10000L else 5000L
+    SelectLine(provider, tr("Котировки и курсы|Prices and rates|Баалар жана курстар")){expanded=!expanded}
+    if(expanded){
+        val sourceTitle=tr("Источник данных|Data provider|Маалымат булагы")
+        if(sources.size>1)SelectLine(sourceTitle){menu=true}
+        if(menu)PickSheet(sourceTitle,sources.map{Pick(it,when(it){"Finnhub","Twelve Data","Twelve FX"->tr("Личный API-ключ|Personal API key|Жеке API ачкычы");else->tr("Без ключа|No key required|Ачкычсыз")})},sources.indexOf(provider),tr,{menu=false}){provider=sources[it];prefs.edit().putString(group,provider).apply()}
+        if(needsKey){
+            OutlinedTextField(token,{tokens[id(provider)]=it.trim().take(256);cached=true;status="";if(it.isBlank())prefs.edit().remove(id(provider)).apply()},Modifier.fillMaxWidth(),
+                label={Text("API · "+id(provider))},singleLine=true,visualTransformation=PasswordVisualTransformation())
+            Text(tr("Рабочий ключ сохраняется зашифрованным на телефоне. Очисти поле для удаления.|Valid keys are encrypted on this device. Clear to delete.|Ачкыч шифрленип сакталат. Өчүрүү үчүн талааны тазалаңыз."),style=MaterialTheme.typography.bodySmall)
+            if(showError)Text(tr("Не удалось сохранить ключ|Key not saved|Ачкыч сакталган жок"))
+            if(!fx)Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+                Text(tr("Резервный источник|Fallback provider|Кошумча булак"),Modifier.weight(1f));Switch(fallback,{fallback=it})
+            }
+        }
+        Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+            Text(tr("Автообновление|Auto refresh|Автожаңыртуу"),Modifier.weight(1f))
+            Switch(auto,{auto=it;prefs.edit().putBoolean("live",it).apply()})
         }
     }
-    if(needsKey)OutlinedTextField(token,{tokens[provider]=it.trim().take(256);auto=false;attempt=0;status=""},Modifier.fillMaxWidth(),
-        label={Text(tr("Личный API-ключ на сеанс|Personal session API key|Жеке API ачкычы"))},singleLine=true,visualTransformation=PasswordVisualTransformation())
-    if(needsKey)Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
-        Text(tr("Резервный источник со своим ключом|Fallback with separate key|Өз ачкычы бар кошумча булак"),Modifier.weight(1f))
-        Switch(fallback,{fallback=it})
-    }
-    Row{
-        TextButton(enabled=!needsKey || token.isNotBlank(),onClick={attempt++}){Text(tr("Обновить|Refresh|Жаңыртуу"))}
-        TextButton(enabled=!needsKey || token.isNotBlank(),onClick={live=!auto;auto=live;attempt=if(auto)1 else 0;follow=false}){Text(if(auto)tr("■ Стоп|■ Stop|■ Токтотуу") else if(fx)"↻ 1 h" else if(provider=="Twelve Data" || fallback)"↻ 60 s" else "↻ 5 s")}
-    }
-    LaunchedEffect(attempt,auto,provider,symbol,cur,fallback,token){
-        if(attempt==0){status="";return@LaunchedEffect}
-        if(!auto && quote?.symbol!="$symbol/$cur" && status.isEmpty())delay(200)
-        do{
-            status="Загрузка…|Loading…|Жүктөлүүдө…"
+    LaunchedEffect(online,auto,provider,symbol,cur,token,fallback){
+        cached=true;status=""
+        if(!online || !auto || !ready)return@LaunchedEffect
+        delay(750)
+        var failures=0
+        while(isActive){
+            val start=android.os.SystemClock.elapsedRealtime()
+            if(quote==null)status="Загрузка…|Loading…|Жүктөлүүдө…"
             val keys=tokens.toMap()
-            val next=withContext(Dispatchers.IO){
-                val pool=if(fx)listOf(provider)+sources.filter{it!=provider} else if(needsKey && fallback)listOf(provider)+keys.keys.filter{it!=provider && !keys[it].isNullOrBlank()} else listOf(provider)
-                pool.firstNotNullOfOrNull {s->runCatching{marketQuote(s,symbol,cur,keys[s].orEmpty(),false)}.getOrNull()}
+            val pool=when{
+                fx->listOf(provider)+sources.filter{it!=provider && it!="Twelve FX"}
+                fallback && needsKey->listOf(provider)+keys.keys.filter{it!=provider && !keys[it].isNullOrBlank()}
+                else->listOf(provider)
             }
-            status=if(next==null)"Нет новых данных. Доступен ручной ввод.|No fresh data. Manual input available.|Жаңы маалымат жок." else ""
-            if(next!=null){
+            val next=withContext(Dispatchers.IO){
+                pool.firstNotNullOfOrNull{s->runCatching{marketQuote(s,symbol,cur,keys[id(s)].orEmpty(),false)}.getOrNull()}
+            }
+            if(next==null){
+                cached=true;failures++
+                status="Нет данных. Проверь код, ключ или лимит запросов.|No data. Check symbol, key or quota.|Кодду, ачкычты же чекти текшериңиз."
+            }else{
+                failures=0;cached=false;status=""
                 quote=next.copy(bars=quote?.takeIf{it.source==next.source}?.bars.orEmpty())
+                if(needsKey && next.source==provider && token.isNotEmpty()){
+                    val key=id(provider)
+                    if(prefs.getString(key,null)?.let{runCatching{vault.unseal(it)}.getOrNull()}!=token)
+                        showError=runCatching{prefs.edit().putString(key,vault.seal(token)).apply()}.isFailure
+                }
                 cache.edit().putString(cacheKey,JSONObject().put("value",next.price).put("provider",next.source).put("date",next.stamp).toString()).apply()
             }
-            if(auto)delay(if(fx)3600000L else if(provider=="Twelve Data" || fallback)60000L else 5000L)
-        }while(auto)
+            val period=when{
+                failures>0->minOf(60000L,5000L*failures)
+                next?.source!=provider->60000L
+                else->delayMs
+            }
+            delay(maxOf(500L,period-(android.os.SystemClock.elapsedRealtime()-start)))
+        }
     }
+    if(!online)Text(tr("Нет сети|Offline|Интернет жок"))
+    if(needsKey && token.isBlank() && !expanded)Text(tr("Нажми на источник и введи ключ|Tap provider and enter key|Булакты тандап ачкычты жазыңыз"))
     if(status.isNotEmpty())Text(tr(status))
     quote?.let {q->
+        if(cached || !online || !auto)Text(tr("Сохранённое значение|Cached value|Сакталган баа"))
+        if(q.source=="НБКР" || q.source=="Frankfurter")Text(tr("Справочный курс|Reference rate|Маалымат курсу"))
+        else Text(tr("Время поставщика · возможна задержка|Provider time · may be delayed|Булактын убактысы · кечигиши мүмкүн"),style=MaterialTheme.typography.bodySmall)
         Text(q.price+" "+cur,color=MaterialTheme.colorScheme.onSurface.copy(alpha=0.65f),style=MaterialTheme.typography.titleLarge)
         Text(q.source+" · "+q.stamp+" · "+q.symbol,color=MaterialTheme.colorScheme.onSurfaceVariant)
         TextButton(onClick={use(q).onFailure{status="Проверь количество|Check quantity|Санын текшериңиз"}}){
@@ -217,7 +259,7 @@ fun Market(e:Entry,tr:(String)->String,applyPrice:(String)->Unit){
             Text(tr("Подставлять до ручного ввода|Follow until manual edit|Кол менен киргизгенге чейин"),Modifier.weight(1f))
             Switch(follow,{follow=it})
         }
-        if(auto && e.type==0)LiveThreshold(e,q,tr)
+        if(auto && !cached && online && e.type==0 && !e.saleOnly)LiveThreshold(e,q,tr)
         if(q.source=="Coinbase" || (q.source=="Twelve Data" && !tokens[q.source].isNullOrBlank())){
             val chartKey=tokens[q.source].orEmpty()
             LaunchedEffect(show,q.source,symbol,cur){
@@ -253,7 +295,7 @@ private fun LiveThreshold(e:Entry,q:Quote,tr:(String)->String){
         val bought=if(e.each)v[1]*v[0] else v[1]
         val sale=qty*price
         if(kind<2)price else if(kind==4)(BigDecimal.ONE-price.multiply(v[0]).divide(bought,mc)).movePointRight(2) else {
-            val copy=e.copy(tariff=e.tariff.copy(name="threshold"),sellParts="",sellUnits="")
+            val copy=e.copy(tariff=e.tariff.copy(name="threshold"),sellParts="",sellUnits="",sellN="1")
             val base=MutableList(8){BigDecimal.ZERO}
             base[6]=bought;base[7]=sale
             tradeResult(copy,base,v)[5]

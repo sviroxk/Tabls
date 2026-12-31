@@ -29,27 +29,29 @@ data class Tariff(val name:String="",val base:String="percent",val cap:String=""
 }
 private fun brokerResult(e:Entry, base:List<D>,v:List<D>):List<D>{
     val plan=e.tariff
-    if(plan==Tariff() && e.soldQty.isEmpty())return adjustOrders(base,v,e.buyParts,e.sellParts)
+    if(!e.saleOnly && e.buyN=="1" && e.sellN=="1" && plan==Tariff() && e.soldQty.isEmpty())return adjustOrders(base,v,e.buyParts,e.sellParts)
     fun fees(total:D, parts:String, selling:Boolean):D{
         val (rate,minimum,unit,flat)=if(selling && plan.sell.isNotEmpty())plan.sell.map{it.decimal()} else v.subList(3,7)
-        val orders=orderValues(total,parts)
+        val n=if(parts.isBlank())(if(selling)e.sellN else e.buyN).toInt().also{require(it in 1..999)} else 1
+        val orders=orderValues(total,parts).map{it.divide(n.toBigDecimal(),mc)}
         val count=if(selling && e.soldQty.isNotEmpty())e.soldQty.decimal() else v[0]
+        val equal=count.divide(n.toBigDecimal(),mc)
         val explicitlySplit=orders.size>1 && (plan.base=="total" || plan.fraction || plan.cap!="" || plan.limit!="" || plan.round>=0)
         val quantities=if(explicitlySplit) {
             val split=if(selling)e.sellUnits else e.buyUnits
             orderValues(count,split).also{require(it.size==orders.size)}
         } else emptyList()
         return orders.mapIndexed {i,value->
-            val units=if(explicitlySplit)quantities[i] else if(i==0)count else D.ZERO
+            val units=if(explicitlySplit)quantities[i] else if(i==0)equal else D.ZERO
             val shareCost=unit*(if(plan.fraction)units.setScale(0,RoundingMode.CEILING) else units)
             val percent=rate.movePointLeft(2)*value
             var charge=if(plan.base=="total")maxOf(minimum,percent+shareCost)+flat else maxOf(minimum,percent)+shareCost+flat
             if(plan.cap.isNotBlank())charge=minOf(charge,value*plan.cap.decimal().movePointLeft(2))
             if(plan.limit.isNotBlank())charge=minOf(charge,plan.limit.decimal())
             if(plan.round>=0)charge.setScale(plan.round,RoundingMode.HALF_UP) else charge
-        }.fold(D.ZERO,D::add)
+        }.fold(D.ZERO,D::add)*n.toBigDecimal()
     }
-    val a=fees(base[6],e.buyParts,false)
+    val a=if(e.saleOnly)D.ZERO else fees(base[6],e.buyParts,false)
     val b=fees(base[7],e.sellParts,true)
     val sold=if(e.soldQty.isEmpty())v[0] else e.soldQty.decimal()
     require(sold.signum()>0 && sold<=v[0])
@@ -182,10 +184,13 @@ fun tradeResult(e:Entry,base:List<D>,v:List<D>):List<D>{
     require(x[5].signum()==0 || v[7].signum()==0)
     val buyFx=raw[6]*x[2].movePointLeft(2)
     val sellFx=raw[7]*x[3].movePointLeft(2)
-    val gainTax=maxOf(D.ZERO,raw[5]-buyFx-sellFx)*x[5].movePointLeft(2)
-    val dividendTax=x[0]*x[1].movePointLeft(2)
+    val gainTax=if(e.saleOnly)D.ZERO else maxOf(D.ZERO,raw[5]-buyFx-sellFx)*x[5].movePointLeft(2)
+    val dividendTax=if(e.saleOnly)D.ZERO else x[0]*x[1].movePointLeft(2)
     val cost=raw[3]+buyFx
-    require(cost.signum()>0)
-    val payout=raw[4]-sellFx-x[4]-gainTax
-    return listOf(raw[0],raw[1],raw[2]+buyFx+sellFx+x[4],cost,payout,payout-cost+x[0]-dividendTax,raw[6],raw[7],v[7]+gainTax+dividendTax,x[0],buyFx,sellFx,dividendTax)
+    require(e.saleOnly || cost.signum()>0)
+    val tax=e.saleTaxes.map{it.ifBlank{"0"}.decimal()}
+    require(tax[0]<=D("100"))
+    val withheld=raw[7]*tax[0].movePointLeft(2)+tax[1]*e.orderCount(true).toBigDecimal()+tax[2]*e.soldQty.ifEmpty{e.fields[0]}.decimal()
+    val payout=raw[4]-sellFx-x[4]-gainTax-withheld
+    return listOf(raw[0],raw[1],raw[2]+buyFx+sellFx+x[4],cost,payout,payout-cost+x[0]-dividendTax,raw[6],raw[7],v[7]+gainTax+dividendTax+withheld,x[0],buyFx,sellFx,dividendTax)
 }

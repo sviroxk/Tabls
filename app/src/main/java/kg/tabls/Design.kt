@@ -21,7 +21,7 @@ import java.math.BigDecimal
 
 private val card=RoundedCornerShape(22.dp)
 private val mid=RoundedCornerShape(15.dp)
-data class Pick(val name:String,val detail:String="",val mark:String="",val alias:String="")
+data class Pick(val name:String,val detail:String="",val mark:String="",val alias:String="",val category:Int=-1)
 
 @Composable
 fun Panel(content:@Composable ColumnScope.()->Unit){
@@ -57,7 +57,12 @@ fun SelectLine(name:String,detail:String="",click:()->Unit){
 fun PickSheet(title:String,options:List<Pick>,selected:Int,tr:(String)->String,close:()->Unit,choose:(Int)->Unit){
     val c=MaterialTheme.colorScheme
     var query by remember{mutableStateOf("")}
-    val found=remember(options,query){options.indices.filter{val x=options[it];(x.name+" "+x.detail+" "+x.alias).contains(query.trim(),true)}}
+    val found=remember(options,query){
+        val q=query.trim()
+        if(q.isEmpty())options.indices.toList() else options.indices.filter{
+            val x=options[it];x.name.contains(q,true)||x.detail.contains(q,true)||x.alias.contains(q,true)
+        }.sortedBy{if(options[it].name.equals(q,true))0 else if(options[it].name.startsWith(q,true))1 else 2}
+    }
     ModalBottomSheet(onDismissRequest=close,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true),containerColor=c.surface,shape=RoundedCornerShape(topStart=28.dp,topEnd=28.dp)){
         Column(Modifier.fillMaxWidth().padding(horizontal=18.dp).navigationBarsPadding().imePadding()){
             Row(verticalAlignment=Alignment.CenterVertically){
@@ -77,7 +82,7 @@ fun PickSheet(title:String,options:List<Pick>,selected:Int,tr:(String)->String,c
                                 Text(item.mark,color=c.primary,fontSize=if(item.mark.length>2 && item.mark.first().isLetter())13.sp else 21.sp,fontWeight=FontWeight.SemiBold)
                             }
                             Column(Modifier.weight(1f)){
-                                Text(item.name,fontSize=18.sp,fontWeight=FontWeight.SemiBold,color=if(on)c.primary else c.onSurface)
+                                Text(item.name+when(item.category){0->tr(" · Акция| · Stock| · Акция");1->" · ETF";3->tr(" · Крипто| · Crypto| · Крипто");4->tr(" · Металл| · Metal| · Металл");else->""},fontSize=18.sp,fontWeight=FontWeight.SemiBold,color=if(on)c.primary else c.onSurface)
                                 if(item.detail.isNotBlank())Text(item.detail,fontSize=14.sp,lineHeight=19.sp,color=c.onSurfaceVariant)
                             }
                             if(on)Text("✓",color=c.primary,fontSize=23.sp)
@@ -111,24 +116,24 @@ private fun currencies(lang:Int):List<Pick>{
     }
 }
 
-private val instruments=listOf(
-    "NVDA:NVIDIA:нвидиа","AAPL:Apple:эпл айфон","MSFT:Microsoft:майкрософт","TSLA:Tesla:тесла","GOOGL:Alphabet · Google:гугл","AMZN:Amazon:амазон","META:Meta · Facebook:фейсбук","AMD:Advanced Micro Devices:амд","INTC:Intel:интел","NFLX:Netflix:нетфликс","KO:Coca-Cola:кола","DIS:Disney:дисней","JPM:JPMorgan Chase","V:Visa","MA:Mastercard","MCD:McDonald’s","BA:Boeing","F:Ford","ORCL:Oracle","PLTR:Palantir","AVGO:Broadcom","IBM:IBM","UBER:Uber","PYPL:PayPal","BABA:Alibaba","NKE:Nike","PFE:Pfizer","SPY:SPDR S&P 500","VOO:Vanguard S&P 500","QQQ:Invesco QQQ","VTI:Vanguard Total Stock Market","BTC:Bitcoin:биткоин","ETH:Ethereum:эфир","SOL:Solana","XRP:XRP","LTC:Litecoin","XAU:Gold:золото","XAG:Silver:серебро"
-).map{val a=it.split(':');Pick(a[0],a[1],a[1].take(1),it)}
+internal val instruments=listOf(
+    "SPCX:SpaceX:спейс икс спейсикс space exploration","RKLB:Rocket Lab:рокет лаб","KSPI:Kaspi.kz:каспи","DOGE:Dogecoin:догикоин","ADA:Cardano:кардано","XPT:Platinum:платина","XPD:Palladium:палладий","NVDA:NVIDIA:нвидиа","AAPL:Apple:эпл айфон","MSFT:Microsoft:майкрософт","TSLA:Tesla:тесла","GOOGL:Alphabet · Google:гугл","AMZN:Amazon:амазон","META:Meta · Facebook:фейсбук","AMD:Advanced Micro Devices:амд","INTC:Intel:интел","NFLX:Netflix:нетфликс","KO:Coca-Cola:кола","DIS:Disney:дисней","JPM:JPMorgan Chase","V:Visa","MA:Mastercard","MCD:McDonald’s","BA:Boeing","F:Ford","ORCL:Oracle","PLTR:Palantir","AVGO:Broadcom","IBM:IBM","UBER:Uber","PYPL:PayPal","BABA:Alibaba","NKE:Nike","PFE:Pfizer","SPY:SPDR S&P 500","VOO:Vanguard S&P 500","QQQ:Invesco QQQ","VTI:Vanguard Total Stock Market","BTC:Bitcoin:биткоин","ETH:Ethereum:эфир","SOL:Solana","XRP:XRP","LTC:Litecoin","XAU:Gold:золото","XAG:Silver:серебро"
+).map{val a=it.split(':');Pick(a[0],a[1],a[1].take(1),it,kind(a[0]))}
 private fun kind(code:String)=when(code){
     "SPY","VOO","QQQ","VTI"->1
-    "BTC","ETH","SOL","XRP","LTC"->3
-    "XAU","XAG"->4
+    "BTC","ETH","SOL","XRP","LTC","DOGE","ADA"->3
+    "XAU","XAG","XPT","XPD"->4
     else->0
 }
 
 @Composable
-fun Instruments(e:Entry,lang:Int,tr:(String)->String,change:(Entry)->Unit){
+fun Instruments(e:Entry,index:Index,lang:Int,tr:(String)->String,change:(Entry)->Unit){
     val c=MaterialTheme.colorScheme
     val fx=e.type==8 || e.asset==5
     val types=listOf("Акции|Stocks|Акциялар","ETF","Облигации|Bonds|Облигациялар","Криптовалюта|Crypto|Криптовалюта","Металлы|Metals|Металлдар","Валюты|Currencies|Валюталар","Другое|Other|Башка").map(tr)
     var picker by remember(e.type){mutableIntStateOf(0)}
     val money=remember(lang){currencies(lang)}
-    val symbols=if(fx)money else instruments
+    val symbols=remember(index,e.asset,fx){if(fx)money else index.rows.filter{it.category==e.asset}+index.rows.filter{it.category!=e.asset}}
     val source=tr(if(fx)"Из валюты|From currency|Баштапкы валюта" else if(e.type==0)"Актив или компания|Asset or company|Актив же компания" else "Метка расчёта|Label|Белги")
     val target=tr(if(fx)"В валюту|To currency|Максаттуу валюта" else "Валюта|Currency|Валюта")
     val category=tr("Тип актива|Asset type|Активдин түрү")
@@ -142,6 +147,7 @@ fun Instruments(e:Entry,lang:Int,tr:(String)->String,change:(Entry)->Unit){
         if(item!=null)Text(item.detail,Modifier.padding(start=8.dp),color=c.onSurfaceVariant,fontSize=14.sp)
     }
     field(e.symbol,source,1,symbols){s->if(s.matches(Regex("[A-Za-z0-9._/ -]{0,24}")))change(e.copy(symbol=s.uppercase(Locale.ROOT)))}
+    if(!fx && e.type==0 && index.day.isNotEmpty())Text("Nasdaq Trader · "+index.day,style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant)
     if(!fx && e.type==0)Text(tr("Нажми стрелку для поиска по названию или введи код акции, например AAPL.|Tap the arrow to search by name or enter a ticker such as AAPL.|Жебеден атын издеңиз же AAPL сыяктуу код жазыңыз."),fontSize=14.sp,lineHeight=19.sp,color=c.onSurfaceVariant)
     field(e.currency,target,2,money){s->if(s.matches(Regex("[a-zA-Z]{0,8}")))change(e.copy(currency=s.uppercase(Locale.ROOT)))}
     if(picker!=0){
@@ -149,7 +155,7 @@ fun Instruments(e:Entry,lang:Int,tr:(String)->String,change:(Entry)->Unit){
         PickSheet(when(picker){1->source;2->target;else->category},items,when(picker){1->items.indexOfFirst{it.name==e.symbol};2->items.indexOfFirst{it.name==e.currency};else->e.asset},tr,{picker=0}){i->
             val name=items[i].name
             change(when(picker){
-                1->e.copy(symbol=name,asset=if(!fx && e.type==0)kind(name) else e.asset)
+                1->e.copy(symbol=name,asset=if(!fx && e.type==0)items[i].category else e.asset)
                 2->e.copy(currency=name)
                 else->e.copy(asset=i,symbol=when(i){5->if(e.asset==5)e.symbol else "USD";e.asset->e.symbol;else->""})
             })
@@ -164,8 +170,8 @@ fun Dock(page:Int,tr:(String)->String,onPage:(Int)->Unit){
         Row(Modifier.fillMaxWidth().padding(4.dp)){
             labels.forEachIndexed{i,key->
                 val ink=if(i==page)c.primary else c.onSurfaceVariant
-                Column(Modifier.weight(1f).background(if(i==page)c.primary.copy(alpha=.14f) else Color.Transparent,mid).clickable{onPage(i)}.heightIn(min=78.dp).padding(vertical=9.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
-                    Canvas(Modifier.size(25.dp)){
+                Column(Modifier.weight(1f).background(if(i==page)c.primary.copy(alpha=.14f) else Color.Transparent,mid).clickable{onPage(i)}.heightIn(min=66.dp).padding(vertical=6.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
+                    Canvas(Modifier.size(22.dp)){
                         val w=size.width
                         val stroke=Stroke(w*.073f,cap=StrokeCap.Round,join=StrokeJoin.Round)
                         fun line(a:Float,b:Float,x:Float,y:Float)=drawLine(ink,Offset(w*a,w*b),Offset(w*x,w*y),w*.075f,StrokeCap.Round)
@@ -186,7 +192,7 @@ fun Dock(page:Int,tr:(String)->String,onPage:(Int)->Unit){
                             else->for(x in listOf(.08f,.57f))for(y in listOf(.08f,.57f))drawRoundRect(ink,Offset(x*w,y*w),Size(.35f*w,.35f*w),CornerRadius(.08f*w),style=stroke)
                         }
                     }
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(4.dp))
                     Text(tr(key),fontSize=14.sp,lineHeight=17.sp,fontWeight=FontWeight.Medium,color=ink,maxLines=1,overflow=TextOverflow.Ellipsis)
                 }
             }
