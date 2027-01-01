@@ -7,6 +7,8 @@ import java.math.BigDecimal as D
 import java.math.RoundingMode
 import androidx.compose.runtime.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -79,9 +81,47 @@ fun TariffPanel(e:Entry,tr:(String)->String,update:(Entry)->Unit){
     }
     val label=tr("Тариф брокера|Broker plan|Брокер тарифи")
     SelectLine(plan.name.ifEmpty{tr("Выбрать тариф|Choose fees|Тариф тандоо")},label){menu=true}
+    var creating by remember{mutableStateOf(false)}
+    val createLabel=tr("Создать свой тариф|Create custom plan|Өз тарифимди түзүү")
+    val plans=listOf(local,defaults).flatMap{a->List(a.length()){a.getJSONObject(it)}}
     if(menu){
-        val plans=listOf(local,defaults).flatMap{a->List(a.length()){a.getJSONObject(it)}}
-        PickSheet(label,plans.map{Pick(it.getString("name"),it.getString("currency")+" · "+it.getString("rate")+" %","%")},plans.indexOfFirst{it.getString("name")==plan.name},tr,{menu=false}){applyPlan(plans[it])}
+        val add=Pick(createLabel,e.currency,"+")
+        val options=plans.map{Pick(it.getString("name"),it.getString("currency")+" · "+it.getString("rate")+" %","%")}
+        val index=plans.indexOfFirst{it.getString("name")==plan.name}
+        PickSheet(label,listOf(add)+options,if(index<0)-1 else index+1,tr,{menu=false}){i->
+            if(i==0){menu=false;creating=true}else applyPlan(plans[i-1])
+        }
+    }
+    if(creating){
+        var name by remember{mutableStateOf("")}
+        var fees by remember{mutableStateOf(List(4){"0"})}
+        val duplicate=plans.any{it.getString("name").trim().equals(name.trim(),true)}
+        val valid=name.isNotBlank() && !duplicate && fees.all{runCatching{it.decimal()}.isSuccess}
+        AlertDialog(onDismissRequest={creating=false},title={Text(createLabel)},text={
+            Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                OutlinedTextField(name,{name=it.take(50)},Modifier.fillMaxWidth(),singleLine=true,
+                    label={Text(tr("Название тарифа|Plan name|Тарифтин аталышы"))},isError=duplicate)
+                if(duplicate)Text(tr("Такой тариф уже есть|Name already taken|Мындай тариф бар"),color=MaterialTheme.colorScheme.error)
+                val labels=listOf("Комиссия, %|Fee, %|Комиссия, %","Минимум за ордер|Minimum per order|Ордердин минимуму",
+                    "За единицу|Per unit|Бирдикке","Доплата за ордер|Flat per order|Ордер үчүн кошумча")
+                labels.forEachIndexed{i,title->
+                    NumberInput(fees[i],tr(title),listOf("rate","min","unit","flat")[i],e.currency,tr){value->
+                        fees=fees.toMutableList().also{it[i]=value}
+                    }
+                }
+            }
+        },confirmButton={
+            TextButton(enabled=valid,onClick={
+                val j=Tariff(name=name.trim()).json().put("currency",e.currency)
+                listOf("rate","minimum","unit","flat").forEachIndexed{i,k->j.put(k,fees[i])}
+                val saved=JSONArray().put(j)
+                for(i in 0 until local.length())saved.put(local.getJSONObject(i))
+                list=saved.toString()
+                storage.edit().putString("saved",list).apply()
+                creating=false
+                applyPlan(j)
+            }){Text(tr("Сохранить и применить|Save and apply|Сактоо жана колдонуу"))}
+        },dismissButton={TextButton(onClick={creating=false}){Text(tr("Отмена|Cancel|Баш тартуу"))}})
     }
     for(i in 0 until defaults.length()){
         val j=defaults.getJSONObject(i)

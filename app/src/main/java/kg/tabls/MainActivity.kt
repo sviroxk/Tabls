@@ -248,42 +248,39 @@ private fun Calculator(theme: () -> Unit, calculate: (Array<String>) -> String?,
             if(original!=null && instrumentOpen)TextButton(onClick={original=null;current=current.copy(star=false);edited=true}){Text(tr("Редактирование · создать копию|Editing · make a copy|Түзөтүү · көчүрүү"))}
             if(t==0 || t==8)key(revision){Market(current,online,::tr){value->replace(current.copy(fields=f.toMutableList().also{it[if(t==0)2 else 1]=value}))}}
             if(t==0 && current.saleOnly)Text(tr("Покупку можно пропустить — тогда увидишь, сколько получишь от продажи.|Skip purchase to see proceeds only.|Сатып алууну өткөрүп жиберсеңиз, сатуудан түшкөн акчаны көрөсүз."),style=MaterialTheme.typography.bodySmall,color=c.onSurfaceVariant)
+            @Composable fun amountField(i:Int){
+                val kind=fieldKind(t,i)
+                val unit=when(kind){
+                    "qty"->current.symbol
+                    "from"->current.symbol
+                    "fx"->cur+"/"+current.symbol
+                    else->cur
+                }
+                NumberInput(f[i],fieldLabel(i),kind,unit,::tr){next->
+                    replace(current.copy(fields=f.toMutableList().also{it[i]=next}))
+                }
+            }
             Surface(shape=MaterialTheme.shapes.large){
                 Column(Modifier.padding(horizontal=14.dp)){
-                    for(i in f.indices){
-                        if(t==0 && i<3){
-                            DealField(current,i,::tr,::replace){notice("Сначала введи количество|Enter quantity first|Алгач санын жазыңыз")}
-                            continue
+                    if(t==0){
+                        for(i in 0..2) DealField(current,i,::tr,::replace){
+                            notice("Сначала введи количество|Enter quantity first|Алгач санын жазыңыз")
                         }
-                        if(t==0 && i==3){
-                            val feeValue=result?.let{number(it[0]+it[1])+" "+cur}.orEmpty()
-                            SelectLine(tr("Комиссии|Fees|Комиссиялар")+"  "+feeValue,
-                                current.tariff.name.ifBlank{tr("Тариф и ордера|Fees and orders|Тариф жана ордерлер")},feesOpen){feesOpen=!feesOpen}
-                            if(feesOpen){
-                            TariffPanel(current,::tr,::replace)
-                            OrderCounts(current,::tr,::replace)
-                            }
-                        }
-                        if(t==0 && i in 3..6 && !feesOpen)continue
-                        if(t==0 && i==7){
-                            SelectLine(tr("Налоги|Taxes|Салыктар")+"  "+result?.let{number(it[8])+" "+cur}.orEmpty(),opened=taxOpen){taxOpen=!taxOpen}
-                            if(!taxOpen)continue
-                        }
-                        val kind=fieldKind(t,i)
-                        val unit=when(kind){
-                            "qty"->current.symbol
-                            "from"->current.symbol
-                            "fx"->cur+"/"+current.symbol
-                            else->cur
-                        }
-                        NumberInput(f[i],fieldLabel(i),kind,unit,::tr){next->
-                            replace(current.copy(fields=f.toMutableList().also{it[i]=next}))
-                        }
-                    }
+                    }else for(i in f.indices) amountField(i)
                 }
             }
             if(t==0){
-                if(taxOpen)SaleTaxes(current,::tr,::replace)
+                val feeValue=result?.let{"  "+number(it[0]+it[1])+" "+cur}.orEmpty()
+                SelectLine(tr("Комиссии|Fees|Комиссиялар")+feeValue,opened=feesOpen){feesOpen=!feesOpen}
+                if(feesOpen){
+                    TariffPanel(current,::tr,::replace)
+                    OrderCounts(current,::tr,::replace)
+                    for(i in 3..6) amountField(i)
+                }
+                val taxValue=result?.let{"  "+number(it[8])+" "+cur}.orEmpty()
+                SelectLine(tr("Налоги|Taxes|Салыктар")+taxValue,opened=taxOpen){taxOpen=!taxOpen}
+                if(taxOpen) amountField(7)
+                SaleTaxes(current,::tr,::replace)
                 SelectLine(tr("Другие расходы и ордера|Other costs and orders|Башка чыгымдар"),opened=expanded){expanded=!expanded}
             }else ExtraFees(current,::tr,::replace)
             if(t==0 && expanded){
